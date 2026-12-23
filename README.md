@@ -1,0 +1,125 @@
+# F1 Multiplayer Racing
+
+A top-down arcade racing game for the browser. Up to 6 players race each other in real time on one circuit. One player creates a room, shares the 6-character code, and everyone else joins with it.
+
+**Play:** https://arfzxck.github.io/f1-multiplayer-racing/
+
+- Plain HTML, CSS and JavaScript on an HTML5 canvas, built with Vite.
+- Hosted as a static site on GitHub Pages. There is no game server to run.
+- Multiplayer uses Supabase Realtime (Broadcast for car positions, Presence for the lobby).
+- All artwork and sound are generated in code. The circuit, teams and sponsors are fictional.
+
+## Controls
+
+| Action | Keyboard | Touch |
+| --- | --- | --- |
+| Accelerate | W or Up | GAS |
+| Brake, then reverse | S or Down | BRAKE |
+| Steer | A / D or Left / Right | Arrow buttons |
+| Handbrake | Space | HB |
+| Boost | Shift | BOOST |
+| Leave the race | Esc | X button |
+
+## What you need to do once: connect Supabase
+
+Online play does not work until the site knows which Supabase project to use. Until then the game shows a setup message, and Practice Laps still works.
+
+1. **Create a project.** Sign in at https://supabase.com, choose **New project**, pick any name and region, and wait for it to finish setting up. The free plan is enough.
+2. **Get the project URL.** In the project, open **Project Settings → Data API** (or the **Connect** button). Copy the **Project URL**. It looks like `https://abcdefgh.supabase.co`.
+3. **Get the public key.** Open **Project Settings → API Keys**. Copy the **publishable** key (`sb_publishable_...`). On older projects this is the **anon public** key. Do **not** copy the secret or service-role key.
+4. **Configure the game.** Open [`src/supabase.config.js`](src/supabase.config.js) and paste both values:
+
+   ```js
+   export const SUPABASE_URL = 'https://abcdefgh.supabase.co';
+   export const SUPABASE_ANON_KEY = 'sb_publishable_...';
+   ```
+
+   These two values are designed to be public, so committing them is fine. Commit and push; the site redeploys by itself.
+
+   If you would rather not commit them, leave the file empty and add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as repository **variables** under **Settings → Secrets and variables → Actions → Variables**. The deploy workflow passes them to the build. They still end up in the published JavaScript, because a browser game has to know them.
+
+5. **Create the database tables (optional).** The game runs on Realtime alone. If you also want a record of rooms and race results, open the **SQL Editor** in Supabase, paste the contents of [`supabase/schema.sql`](supabase/schema.sql) and run it. Without the tables the game works the same; it just logs a note in the browser console that nothing was saved.
+6. **Row Level Security.** `schema.sql` already enables RLS on both tables and adds policies that allow inserting and reading only. There is nothing else to switch on. Do not disable RLS on these tables.
+7. **Realtime.** Broadcast and Presence need no per-table setup. Check one setting: **Realtime → Settings → Allow public access** must be on (it is by default). The game uses public channels named `f1mp:<room code>`.
+8. **Test it.** Open the site in two different browsers, or on two devices. Create a room in one, join with the code in the other, press Ready in both, and start the race from the host.
+
+### Free plan limits to know about
+
+Each car sends 10 position updates per second, so a full room sends about 60 messages per second while racing. That fits within the free plan's realtime limits for one room at a time. Several full rooms racing at the same moment can exceed them; if cars start to stutter with many rooms open, that is the cause.
+
+## Run it on your computer
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm test           # automated tests (physics, laps, multiplayer protocol)
+npm run build      # production build in dist/
+```
+
+**Local test mode.** Add `?local=1` to the address (for example `http://localhost:5173/?local=1`). Rooms then connect tabs of the same browser on the same device, with no Supabase. This is for trying the lobby and race flow only; it is not online play.
+
+## Deploying to GitHub Pages
+
+Deployment is automatic. Every push to `main` runs [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which runs the tests, builds the site and publishes it.
+
+One setting has to be changed by hand the first time, because GitHub only lets the repository owner do it:
+
+1. Open https://github.com/arfzxck/f1-multiplayer-racing/settings/pages
+2. Under **Build and deployment → Source**, choose **GitHub Actions**.
+3. Open the **Actions** tab and re-run the latest "Deploy to GitHub Pages" run if it failed before you changed the setting.
+
+The site is built for the address `https://arfzxck.github.io/f1-multiplayer-racing/`. If you ever serve it from a different path or a custom domain, set the `VITE_BASE` variable for the build (for example `/` on a custom domain).
+
+## How multiplayer works
+
+There is no central game server and no room object stored anywhere.
+
+- **A room is a realtime channel.** Its roster is the channel's presence list. A code is valid when someone is present on that channel.
+- **The host is whoever joined first.** Every client works this out the same way from the roster, so when the host leaves, the next player becomes host without any hand-over.
+- **Each player simulates only their own car** and broadcasts its position 10 times per second. Other cars are drawn slightly in the past and interpolated, so they move smoothly despite network delay.
+- **The countdown is synchronised.** Each client measures the difference between its clock and the host's, and the host announces a start time. In tests, six clients whose clocks differed by up to 5 seconds got the green light within 35 ms of each other.
+- **Disconnections.** A racer who drops out has 12 seconds to come back before being retired. After the winner finishes, everyone else has 30 seconds to finish.
+
+## Security: what a browser-only game can and cannot guarantee
+
+Every player runs the game code in their own browser and can modify it. With no server checking the physics, cheating cannot be made impossible. What this game does:
+
+- **Results are not taken from the host or from the player claiming them.** Every client follows every other car through 24 timing sectors using the positions it receives, and only accepts a finish it has watched happen.
+- **Laps need the whole circuit, in order, in the right direction.** Reversing over the line, driving the lap backwards or cutting across the infield earns nothing.
+- **Impossible movement is ignored for lap credit.** A position jump faster than a car can travel is displayed but does not count.
+- **Finish times are bounded.** A claimed time is only used if it matches what the observer saw, and can never be faster than physically possible.
+- **A race in progress cannot be hijacked.** Only the host can start a race, messages from players who are not on the grid are ignored, and a host cannot end a race early.
+- **All data from other players is validated and cleaned** before it is used or displayed (names, colours, numbers).
+- **Only the public Supabase key is used.** The site refuses to start online play if a secret key is configured.
+
+What it does not prevent:
+
+- A player who modifies their own game can drive with altered physics that stay within plausible speeds (for example more grip). Other clients cannot tell.
+- Anyone who knows a room code can join that room while it has free seats. Codes are random, and a room holds 6 players.
+- Someone could flood a room with messages to disrupt it. Supabase rate limits apply, but there is no moderation.
+- The optional database tables accept inserts from anyone, within the size and format limits in `schema.sql`. Treat saved results as a casual record, not as proof.
+
+For a game between friends this is a reasonable level. Ranked or prize play would need a server that simulates the race itself.
+
+## Project layout
+
+```
+src/
+  main.js                 app wiring: screens, rooms, race events
+  supabase.config.js      your Supabase URL and public key
+  game/                   Track, Car, Physics, Collision, LapManager, Camera,
+                          Renderer, Effects, Input, CarSprites, GameEngine
+  multiplayer/            SupabaseClient, RoomManager, PlayerManager,
+                          NetworkSync, RaceManager, LocalTransport
+  ui/                     MainMenu, Lobby, HUD, Leaderboard, Results, Settings
+  audio/AudioManager.js   synthesised engine, effects and music
+  styles/                 main, menu, lobby, game
+  utils/                  Constants, Helpers, Storage
+supabase/schema.sql       optional tables and RLS policies
+tests/                    automated tests (run with npm test)
+.github/workflows/        GitHub Pages deployment
+```
+
+## Tuning
+
+Car handling, boost, network rate and race timing are all constants in [`src/utils/Constants.js`](src/utils/Constants.js). The circuit is the list of corners at the top of [`src/game/Track.js`](src/game/Track.js).

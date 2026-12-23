@@ -1,0 +1,152 @@
+import { LAP_OPTIONS, MAX_PLAYERS, MIN_PLAYERS, colorById } from '../utils/Constants.js';
+import { escapeHtml } from '../utils/Helpers.js';
+import { paintCarPreview } from '../game/CarSprites.js';
+import { gridCandidates, raceInProgress } from '../multiplayer/PlayerManager.js';
+import { $, toast } from './Dom.js';
+import { buildDesigns, buildSwatches } from './MainMenu.js';
+
+export function initLobby(app) {
+  const room = () => app.room;
+  let renderColors = () => {};
+  let renderDesigns = () => {};
+
+  renderColors = buildSwatches(
+    $('#lobby-colors'),
+    () => room()?.me?.color,
+    (id) => {
+      if (!room()?.setColor(id)) toast('That colour is already taken.');
+      else {
+        app.profile.color = id;
+        renderDesigns();
+      }
+    },
+    () => (room() ? room().players.filter((p) => p.id !== room().id).map((p) => p.color) : []),
+  );
+  renderDesigns = buildDesigns(
+    $('#lobby-designs'),
+    () => room()?.me?.color || 'red',
+    () => room()?.me?.design,
+    (id) => {
+      room()?.setDesign(id);
+      app.profile.design = id;
+    },
+  );
+
+  const lapsRoot = $('#laps-picker');
+  const renderLaps = () => {
+    const r = room();
+    if (!r) return;
+    lapsRoot.innerHTML = '';
+    for (const n of LAP_OPTIONS) {
+      const b = document.createElement('button');
+      b.textContent = n;
+      b.className = r.laps === n ? 'sel' : '';
+      b.disabled = !r.isHost;
+      b.addEventListener('click', () => {
+        r.setLaps(n);
+        renderLaps();
+      });
+      lapsRoot.appendChild(b);
+    }
+    $('#laps-note').textContent = r.isHost ? '' : '(set by host)';
+  };
+
+  $('#btn-ready').addEventListener('click', () => {
+    const r = room();
+    if (!r) return;
+    app.audio.play('click');
+    r.setReady(!r.me.ready);
+  });
+  $('#btn-start').addEventListener('click', () => app.hostStart());
+  $('#btn-leave').addEventListener('click', () => app.leaveRoom());
+
+  const copy = async (text, okMessage) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(okMessage, 'good');
+    } catch {
+      toast(`Copy this: ${text}`);
+    }
+  };
+  $('#btn-copy').addEventListener('click', () => room() && copy(room().code, 'Room code copied'));
+  $('#btn-share').addEventListener('click', async () => {
+    const r = room();
+    if (!r) return;
+    const url = app.inviteUrl(r.code);
+    const text = `Race me! Join my room with code ${r.code}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'F1 Multiplayer Racing', text, url });
+        return;
+      } catch {
+        /* share sheet dismissed: fall back to copying */
+      }
+    }
+    copy(`${text}: ${url}`, 'Invite link copied');
+  });
+
+  function render() {
+    const r = room();
+    if (!r || !r.me) return;
+    const players = r.players;
+    $('#room-code').textContent = r.code;
+    $('#player-count').textContent = `${players.length}/${MAX_PLAYERS}`;
+    const conn = $('#conn-state');
+    conn.textContent = r.online ? (app.backend === 'local' ? 'Local test mode' : 'Connected') : 'Reconnecting';
+    conn.classList.toggle('off', !r.online);
+
+    const slots = $('#slots');
+    slots.innerHTML = '';
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const p = players[i];
+      const li = document.createElement('li');
+      if (!p) {
+        li.className = 'slot empty';
+        li.innerHTML = `<span class="num">${i + 1}</span><span></span><span>Empty slot</span><span></span>`;
+        slots.appendChild(li);
+        continue;
+      }
+      const col = colorById(p.color);
+      li.className = `slot ${p.id === r.id ? 'me' : ''}`;
+      li.style.setProperty('--c', col.hex);
+      const tags = [];
+      if (p.id === r.hostId) tags.push('<span class="tag host">Host</span>');
+      if (p.status === 'racing') tags.push('<span class="tag racing">Racing</span>');
+      else if (p.status === 'results') tags.push('<span class="tag">Results</span>');
+      if (p.ready) tags.push('<span class="tag ready">Ready</span>');
+      else if (p.status === 'lobby') tags.push('<span class="tag">Not ready</span>');
+      li.innerHTML = `<span class="num">${i + 1}</span><canvas></canvas>
+        <span class="who"><b>${escapeHtml(p.name)}${p.id === r.id ? ' (you)' : ''}</b><small><i></i>${col.name} car &middot; ${col.team}</small></span>
+        <span class="tags">${tags.join('')}</span>`;
+      slots.appendChild(li);
+      paintCarPreview(li.querySelector('canvas'), p.color, p.design);
+    }
+
+    const racing = raceInProgress(players);
+    const banner = $('#lobby-banner');
+    banner.classList.toggle('hidden', !racing);
+    if (racing) banner.textContent = 'A race is in progress. You will be able to join the next one from here.';
+
+    const ready = $('#btn-ready');
+    ready.classList.toggle('on', r.me.ready);
+    ready.textContent = r.me.ready ? 'Ready ✓ (tap to cancel)' : 'Ready';
+
+    const candidates = gridCandidates(players);
+    const start = $('#btn-start');
+    start.classList.toggle('hidden', !r.isHost);
+    start.disabled = !r.isHost || racing || candidates.length < MIN_PLAYERS;
+    let hint = '';
+    if (racing) hint = 'Waiting for the current race to finish.';
+    else if (players.length < MIN_PLAYERS) hint = 'Share the room code. At least 2 drivers are needed.';
+    else if (candidates.length < MIN_PLAYERS) hint = `At least 2 drivers must be ready (${candidates.length} ready).`;
+    else if (r.isHost) hint = `${candidates.length} drivers ready. Only ready drivers take part.`;
+    else hint = 'Waiting for the host to start the race.';
+    $('#lobby-hint').textContent = hint;
+
+    renderColors();
+    renderDesigns();
+    renderLaps();
+  }
+
+  return { render };
+}

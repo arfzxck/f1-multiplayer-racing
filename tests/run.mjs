@@ -1,0 +1,479 @@
+// Automated tests. Run with: npm test
+// Everything runs on a virtual clock, so a full multiplayer race takes a second or two.
+import assert from 'node:assert/strict';
+import { setClock, wrapAngle } from '../src/utils/Helpers.js';
+import { PHYS, RACE, MAX_PLAYERS, COLOR_IDS } from '../src/utils/Constants.js';
+import { Track } from '../src/game/Track.js';
+import { Car } from '../src/game/Car.js';
+import { stepCar } from '../src/game/Physics.js';
+import { LapTracker } from '../src/game/LapManager.js';
+import { RoomManager } from '../src/multiplayer/RoomManager.js';
+import { RaceManager } from '../src/multiplayer/RaceManager.js';
+import { gridCandidates, raceInProgress, isValidCode } from '../src/multiplayer/PlayerManager.js';
+import { encodeState, decodeState } from '../src/multiplayer/NetworkSync.js';
+import { Hub } from './MemoryTransport.mjs';
+import { botInput } from './bot.mjs';
+
+let T = 1_700_000_000_000;
+setClock(() => T);
+const track = new Track();
+const TICK = 1000 / 60;
+let passed = 0;
+const test = async (name, fn) => {
+  try {
+    await fn();
+    passed++;
+    console.log(`  ok   ${name}`);
+  } catch (err) {
+    console.log(`  FAIL ${name}\n       ${err.stack.split('\n').slice(0, 4).join('\n       ')}`);
+    process.exitCode = 1;
+  }
+};
+
+// ---------------------------------------------------------------------------
+console.log('Track');
+await test('is a closed loop with sane geometry', () => {
+  assert.ok(track.length > 12000 && track.length < 22000, `length ${track.length}`);
+  const gap = Math.hypot(track.px[0] - track.px[track.n - 1], track.py[0] - track.py[track.n - 1]);
+  assert.ok(gap < 15, 'last sample joins the first');
+  for (const c of track.cornerGeometry) assert.ok(c.t <= c.l1 + 0.5 && c.t <= c.l2 + 0.5, 'corner fits its edges');
+});
+await test('six grid slots are distinct, on the asphalt, behind the line', () => {
+  const slots = [0, 1, 2, 3, 4, 5].map((i) => track.gridSlot(i));
+  for (const [i, s] of slots.entries()) {
+    assert.ok(track.nearest(s.x, s.y).dist < track.half - 15, 'on asphalt');
+    assert.equal(track.sectorOf(s.s), track.sectors - 1);
+    for (const o of slots.slice(i + 1)) assert.ok(Math.hypot(s.x - o.x, s.y - o.y) > 50, 'slots do not overlap');
+  }
+});
+
+// ---------------------------------------------------------------------------
+console.log('Physics');
+const drive = (car, seconds, inputFn) => {
+  let maxImpact = 0;
+  for (let i = 0; i < seconds * 120; i++) maxImpact = Math.max(maxImpact, stepCar(car, inputFn(car), track, PHYS.FIXED_DT));
+  return maxImpact;
+};
+const fresh = () => {
+  const car = new Car('t', 'T', 'red', 'arrow');
+  car.place(track.gridSlot(0));
+  return car;
+};
+await test('accelerates to top speed and brakes to a stop', () => {
+  const car = fresh();
+  drive(car, 2.2, () => ({ throttle: 1 }));
+  assert.ok(car.speed > 400 && car.speed <= PHYS.VTOP, `speed after 2.2s: ${car.speed.toFixed(0)}`);
+  drive(car, 1.5, () => ({ brake: 1 }));
+  assert.ok(car.vf < 30, `should be nearly stopped, vf=${car.vf.toFixed(0)}`);
+});
+await test('reverses, but slowly', () => {
+  const car = fresh();
+  drive(car, 3, () => ({ brake: 1 }));
+  assert.ok(car.vf < -60 && car.vf >= -PHYS.REVERSE_VMAX - 1, `vf=${car.vf.toFixed(0)}`);
+});
+await test('boost raises top speed, drains, and recharges after a cooldown', () => {
+  const car = fresh();
+  drive(car, 2.5, () => ({ throttle: 1, boost: true }));
+  assert.ok(car.boosting && car.speed > PHYS.VTOP * 0.9, `boost speed ${car.speed.toFixed(0)}`);
+  drive(car, 1, () => ({ throttle: 1, boost: true, steer: 0 }));
+  assert.equal(car.boostEnergy, 0);
+  assert.equal(car.boosting, false);
+  const car2 = fresh();
+  drive(car2, 1, () => ({ throttle: 1, boost: true }));
+  const e = car2.boostEnergy;
+  drive(car2, 1, () => ({ brake: 1 }));
+  assert.equal(car2.boostEnergy, e, 'no recharge during cooldown');
+  drive(car2, 4, () => ({}));
+  assert.ok(car2.boostEnergy > e, 'recharges afterwards');
+});
+await test('hard cornering at speed makes the car slide', () => {
+  const car = fresh();
+  drive(car, 2, () => ({ throttle: 1 }));
+  let maxSlip = 0;
+  for (let i = 0; i < 60; i++) {
+    stepCar(car, { throttle: 1, steer: 1 }, track, PHYS.FIXED_DT);
+    maxSlip = Math.max(maxSlip, Math.abs(car.vl));
+  }
+  assert.ok(maxSlip > 55, `lateral slip ${maxSlip.toFixed(0)}`);
+  assert.ok(car.skidding);
+});
+await test('barriers stop the car and grass slows it', () => {
+  const car = fresh();
+  car.angle = -Math.PI / 2; // straight at the wall
+  const impact = drive(car, 3, () => ({ throttle: 1 }));
+  assert.ok(impact > 100, 'hit registered');
+  assert.ok(track.nearest(car.x, car.y).dist <= track.limit - PHYS.CAR_RADIUS + 0.5, 'still inside the barrier');
+  const g = fresh();
+  g.y -= track.half + 30;
+  g.near.dist = 999;
+  g.offTrack = true;
+  drive(g, 4, () => ({ throttle: 1 }));
+  assert.ok(g.speed < PHYS.VTOP * 0.45, `grass speed ${g.speed.toFixed(0)}`);
+});
+
+// ---------------------------------------------------------------------------
+console.log('Laps');
+let botLapMs = 0;
+await test('a clean lap is counted and timed', () => {
+  const car = fresh();
+  const lt = new LapTracker(track, 1);
+  lt.reset(car.near.s);
+  let t = 0;
+  while (lt.crossings < 3 && t < 200000) {
+    stepCar(car, botInput(car, track), track, PHYS.FIXED_DT);
+    t += PHYS.FIXED_DT * 1000;
+    lt.update(car.near.s, t);
+  }
+  assert.equal(lt.crossings, 3, 'two full laps completed');
+  botLapMs = lt.bestLap();
+  assert.ok(botLapMs > 20000 && botLapMs < 60000, `lap time ${botLapMs}`);
+  assert.ok(Math.abs(lt.progress - (2 * track.length + car.near.s)) < 5, 'progress matches distance');
+  console.log(`       (test driver lap: ${(botLapMs / 1000).toFixed(2)}s, lap length ${track.length.toFixed(0)})`);
+});
+await test('reversing back over the line and crossing again earns nothing', () => {
+  const lt = new LapTracker(track, 1);
+  const L = track.length;
+  lt.reset(L - 150);
+  let t = 0;
+  const go = (s) => lt.update(((s % L) + L) % L, (t += 100));
+  for (let s = L - 150; s <= L + 60; s += 15) go(s);
+  assert.equal(lt.crossings, 1, 'first crossing starts lap 1');
+  for (let k = 0; k < 5; k++) {
+    for (let s = L + 60; s >= L - 100; s -= 15) go(s);
+    for (let s = L - 100; s <= L + 60; s += 15) go(s);
+  }
+  assert.equal(lt.crossings, 1, 'still on lap 1');
+  assert.ok(lt.progress < track.sectorLength, 'no progress gained');
+});
+await test('driving the lap backwards earns nothing', () => {
+  const lt = new LapTracker(track, 1);
+  const L = track.length;
+  lt.reset(L - 150);
+  let t = 0;
+  for (let s = L - 150; s > -2 * L; s -= 20) lt.update(((s % L) + L) % L, (t += 50));
+  assert.equal(lt.crossings, 0);
+});
+await test('a shortcut that skips sectors earns nothing', () => {
+  const lt = new LapTracker(track, 2);
+  const L = track.length;
+  lt.reset(L - 150);
+  let t = 0;
+  for (let s = L - 150; s <= L + 400; s += 20) lt.update(s % L, (t += 50));
+  for (let lap = 0; lap < 4; lap++) {
+    lt.update(L * 0.5, (t += 50)); // teleport half a lap ahead
+    for (let s = L * 0.5; s <= L + 400; s += 20) lt.update(s % L, (t += 50));
+  }
+  assert.equal(lt.crossings, 1);
+});
+
+// ---------------------------------------------------------------------------
+console.log('Network encoding');
+await test('state round-trips and rejects malformed input', () => {
+  const car = fresh();
+  car.vx = 321.4;
+  car.boosting = true;
+  car.throttle = 1;
+  const d = decodeState(encodeState('abcde', car, 1234.6, null));
+  assert.equal(d.t, 1235);
+  assert.ok(Math.abs(d.x - car.x) < 0.06 && d.vx === 321 && d.finish === null);
+  assert.equal(decodeState(['abcde', 1, 2, 'x', 0, 0, 0, 0, 0]), null);
+  assert.equal(decodeState(['abcde', 1, NaN, 3, 0, 0, 0, 0, 0]), null);
+  assert.equal(decodeState({}), null);
+  assert.equal(decodeState(['abcde', 1, 1e9, 3, 0, 0, 0, 0, 0]), null);
+});
+
+// ---------------------------------------------------------------------------
+console.log('Multiplayer (simulated clients, virtual clock, 40-100 ms latency)');
+const NAMES = ['Arif', 'Amir', 'Danish', 'Haziq', 'Farid', 'Iman', 'Zul'];
+
+function makeClient(hub, i, skewMs = 0) {
+  const room = new RoomManager(() => hub.transport());
+  const race = new RaceManager(track);
+  room.clock = () => T + skewMs;
+  race.clock = () => T + skewMs;
+  race.attachRoom(room);
+  const c = { i, room, race, name: NAMES[i], skill: 1 - i * 0.045, events: [], results: null, goAt: null, cheat: null, paused: false };
+  race.on('start', () => {
+    c.events.push('start');
+    c.results = null;
+    c.goAt = null;
+    room.setStatus('racing', false);
+  });
+  race.on('go', () => (c.goAt = T));
+  race.on('end', (r) => {
+    c.results = r;
+    room.setStatus('results', false);
+  });
+  race.on('startedWithoutMe', () => c.events.push('startedWithoutMe'));
+  room.on('kicked', (why) => c.events.push('kicked:' + why));
+  room.on('host', (id) => c.events.push('host:' + id));
+  return c;
+}
+
+async function run(hub, clients, ms, until) {
+  const end = T + ms;
+  while (T < end) {
+    T += TICK;
+    hub.flush();
+    for (const c of clients) {
+      if (c.paused) continue;
+      c.room.update();
+      if (c.race.active && c.race.me) {
+        c.race.input = c.cheat ? { throttle: 0 } : botInput(c.race.me.car, track, c.skill);
+        if (c.cheat) c.cheat(c);
+      }
+      c.race.update();
+    }
+    if ((T | 0) % 7 === 0) await null;
+    if (until && until()) return true;
+  }
+  return !until;
+}
+
+const hub = new Hub();
+const clients = [];
+let code;
+
+await test('1. a player creates a room and becomes host', async () => {
+  const c = makeClient(hub, 0, 0);
+  clients.push(c);
+  code = await c.room.create({ name: c.name, color: 'red', design: 'arrow' });
+  await run(hub, clients, 300);
+  assert.ok(isValidCode(code), `code ${code}`);
+  assert.equal(c.room.players.length, 1);
+  assert.ok(c.room.isHost);
+});
+await test('2. a second player joins and both see the same lobby', async () => {
+  const c = makeClient(hub, 1, 1800); // clock 1.8 s ahead of the host
+  clients.push(c);
+  await c.room.join(code.toLowerCase(), { name: c.name, color: 'blue', design: 'viper' });
+  await run(hub, clients, 2500);
+  for (const k of clients) assert.deepEqual(k.room.players.map((p) => p.name), ['Arif', 'Amir']);
+  assert.ok(!c.room.isHost && c.room.hostId === clients[0].room.id);
+  assert.ok(Math.abs(c.room.offset - -1800) < 60, `clock offset estimated: ${c.room.offset}`);
+});
+await test('joining an unknown room fails with a clear error', async () => {
+  const c = makeClient(hub, 6);
+  await assert.rejects(() => c.room.join('ZZZZZZ', { name: 'X', color: 'red', design: 'arrow' }), (e) => e.code === 'not_found');
+  await assert.rejects(() => c.room.join('12', { name: 'X', color: 'red', design: 'arrow' }), (e) => e.code === 'bad_code');
+});
+await test('3. six players join; a seventh is refused', async () => {
+  const skews = [0, 0, -900, 350, 5000, -4000];
+  for (let i = 2; i < 6; i++) {
+    const c = makeClient(hub, i, skews[i]);
+    clients.push(c);
+    await c.room.join(code, { name: c.name, color: 'red', design: 'titan' }); // everyone asks for red
+    await run(hub, clients, 400);
+  }
+  await run(hub, clients, 2500);
+  for (const k of clients) assert.equal(k.room.players.length, MAX_PLAYERS);
+  const seventh = makeClient(hub, 6);
+  await assert.rejects(() => seventh.room.join(code, { name: 'Zul', color: 'red', design: 'arrow' }), (e) => e.code === 'full');
+});
+await test('4. every player ends up with a different car colour', async () => {
+  for (const k of clients) {
+    const colors = k.room.players.map((p) => p.color);
+    assert.equal(new Set(colors).size, MAX_PLAYERS, colors.join(','));
+    assert.ok(colors.every((c) => COLOR_IDS.includes(c)));
+  }
+  assert.equal(clients[0].room.me.color, 'red', 'the first to pick keeps it');
+  const taken = clients[0].room.me.color;
+  assert.equal(clients[3].room.setColor(taken), false, 'cannot take a colour in use');
+});
+await test('host can change laps; others see it; non-hosts cannot', async () => {
+  clients[2].room.setLaps(10);
+  clients[0].room.setLaps(1);
+  await run(hub, clients, 500);
+  for (const k of clients) assert.equal(k.room.laps, 1);
+});
+await test('5. ready states propagate; start needs two ready players', async () => {
+  assert.equal(gridCandidates(clients[0].room.players).length, 0);
+  clients[1].room.setReady(true);
+  await run(hub, clients, 400);
+  assert.equal(gridCandidates(clients[0].room.players).length, 1);
+  for (const k of clients) k.room.setReady(true);
+  await run(hub, clients, 400);
+  for (const k of clients) assert.equal(gridCandidates(k.room.players).length, 6);
+});
+await test('only the host can start a race', async () => {
+  assert.equal(clients[1].race.hostStart(clients[1].room.players, 1), false);
+  clients[1].room.send('start', { r: 'fake1', laps: 1, at: T + 5000, grid: clients[1].room.players });
+  await run(hub, clients, 400);
+  for (const k of clients) assert.equal(k.race.phase, 'idle');
+});
+await test('6-7. host starts; all six get the countdown and GO together despite clock differences', async () => {
+  const host = clients[0];
+  assert.ok(host.race.hostStart(gridCandidates(host.room.players), host.room.laps));
+  await run(hub, clients, 1000);
+  for (const k of clients) {
+    assert.equal(k.race.phase, 'countdown');
+    assert.equal(k.race.entries.size, 6);
+    assert.equal(k.race.me.car.speed, 0, 'cars are held on the grid');
+  }
+  const slots = clients.map((k) => k.race.me.slot).sort();
+  assert.deepEqual(slots, [0, 1, 2, 3, 4, 5], 'each player has their own grid slot');
+  for (const k of clients) for (const o of clients) assert.equal(k.race.entries.get(o.room.id).slot, o.race.me.slot, 'grid agrees everywhere');
+  await run(hub, clients, 6000, () => clients.every((k) => k.goAt));
+  const gos = clients.map((k) => k.goAt);
+  const spread = Math.max(...gos) - Math.min(...gos);
+  console.log(`       (GO spread across 6 clients with clocks up to 5 s apart: ${spread.toFixed(0)} ms)`);
+  assert.ok(spread < 150, `GO spread ${spread}`);
+});
+await test('8-9. everyone races at once; each client sees the others move; leaderboards agree', async () => {
+  await run(hub, clients, 9000);
+  for (const k of clients) {
+    assert.ok(k.race.me.car.speed > 100, 'my car is moving');
+    for (const e of k.race.entries.values()) {
+      if (e.isMe) continue;
+      const real = clients.find((o) => o.room.id === e.id).race.me.car;
+      const err = Math.hypot(e.car.x - real.x, e.car.y - real.y);
+      // Remote cars are shown ~130 ms + latency in the past: at ~600 u/s that is up to ~200 units.
+      assert.ok(err < 260, `remote car position error ${err.toFixed(0)}`);
+      assert.equal(e.rejected, 0, 'no legitimate update was rejected');
+    }
+  }
+  const leaders = clients.map((k) => k.race.standings()[0].id);
+  const orderA = clients[0].race.standings().map((s) => s.name).join(' > ');
+  console.log(`       (running order after 9 s: ${orderA})`);
+  assert.ok(new Set(leaders).size <= 2, 'clients agree on the leader (allowing for a close battle)');
+});
+await test('10-12. laps complete, first across the line wins, identical results on every client', async () => {
+  const done = await run(hub, clients, 120000, () => clients.every((k) => k.results));
+  assert.ok(done, 'race ended on all clients');
+  const ref = clients[0].results;
+  assert.equal(ref.length, 6);
+  assert.ok(ref.every((r) => r.finished), 'all six finished inside the grace period');
+  for (let i = 1; i < 6; i++) assert.ok(ref[i].time >= ref[i - 1].time, 'sorted by time');
+  for (const k of clients) {
+    assert.deepEqual(k.results.map((r) => r.id), ref.map((r) => r.id), 'same order everywhere');
+    for (const [i, r] of k.results.entries()) assert.ok(Math.abs(r.time - ref[i].time) < 5, 'same times everywhere');
+    assert.equal(k.results.filter((r) => r.isMe).length, 1);
+  }
+  console.log('       ' + ref.map((r) => `P${r.pos} ${r.name} ${(r.time / 1000).toFixed(3)}s`).join(', '));
+  assert.equal(ref[0].gap, null);
+  assert.ok(ref[1].gap > 0);
+});
+await test('13. rematch: same room, same players, a new race starts', async () => {
+  await run(hub, clients, 600);
+  const host = clients[0];
+  for (const k of clients) assert.equal(k.room.me.status, 'results');
+  assert.equal(gridCandidates(host.room.players).length, 6, 'everyone on the results screen is eligible');
+  const firstRace = host.race.raceId;
+  assert.ok(host.race.hostStart(gridCandidates(host.room.players), 1));
+  await run(hub, clients, 6500, () => clients.every((k) => k.goAt));
+  for (const k of clients) {
+    assert.equal(k.race.phase, 'racing');
+    assert.notEqual(k.race.raceId, firstRace);
+    assert.equal(k.race.raceId, host.race.raceId);
+  }
+});
+await test('14. a player who disconnects is retired after the grace period; the race goes on', async () => {
+  await run(hub, clients, 3000);
+  const gone = clients[5];
+  gone.room.transport.drop();
+  gone.paused = true;
+  await run(hub, clients, 1500);
+  for (const k of clients.slice(0, 5)) {
+    assert.equal(k.room.players.length, 5, 'removed from the roster');
+    assert.equal(k.race.entries.get(gone.room.id).connected, false);
+    assert.equal(k.race.entries.get(gone.room.id).dnf, false, 'still inside the grace period');
+  }
+  await run(hub, clients, RACE.DC_GRACE_MS);
+  for (const k of clients.slice(0, 5)) assert.equal(k.race.entries.get(gone.room.id).dnf, true);
+});
+await test('15. host disconnects mid-race: the next player becomes host and the race still ends for everyone', async () => {
+  const oldHost = clients[0];
+  oldHost.room.transport.drop();
+  oldHost.paused = true;
+  await run(hub, clients, 800);
+  const rest = clients.slice(1, 5);
+  const newHostId = clients[1].room.id;
+  for (const k of rest) {
+    assert.equal(k.room.hostId, newHostId, 'everyone agrees on the new host');
+    assert.equal(k.room.players.length, 4);
+  }
+  assert.ok(clients[1].room.isHost);
+  const done = await run(hub, clients, 150000, () => rest.every((k) => k.results));
+  assert.ok(done, 'race ended for the remaining players');
+  const ref = rest[0].results;
+  for (const k of rest) assert.deepEqual(k.results.map((r) => r.id), ref.map((r) => r.id));
+  assert.equal(ref.filter((r) => r.finished).length, 4);
+  assert.equal(ref.filter((r) => r.dnf).length, 2, 'both disconnected players are classified as retired');
+  assert.ok(ref.slice(4).every((r) => r.dnf), 'retired players are listed last');
+});
+await test('new host can run the next race with the remaining players', async () => {
+  const rest = clients.slice(1, 5);
+  await run(hub, clients, 600);
+  const host = rest[0];
+  assert.ok(host.race.hostStart(gridCandidates(host.room.players), 1));
+  await run(hub, clients, 7000, () => rest.every((k) => k.goAt));
+  for (const k of rest) assert.equal(k.race.entries.size, 4);
+});
+await test('a player who joins during a race waits in the lobby and cannot interfere', async () => {
+  const rest = clients.slice(1, 5);
+  const late = makeClient(hub, 6);
+  await late.room.join(code, { name: 'Zul', color: 'red', design: 'arrow' });
+  await run(hub, [...clients, late], 1500);
+  assert.equal(late.room.players.length, 5, 'joined the room');
+  assert.ok(raceInProgress(late.room.players), 'sees that a race is running');
+  assert.equal(late.race.phase, 'idle', 'is not put into the race');
+  const raceId = rest[0].race.raceId;
+  // Try to push a car into the race and to restart it.
+  late.room.send('s', [raceId, 5000, 2400, 600, 0, 600, 0, 0, 1, 1000]);
+  late.room.send('start', { r: 'zzzzz', laps: 1, at: T + 5000, grid: late.room.players });
+  late.room.send('end', { r: raceId, order: [late.room.id] });
+  await run(hub, [...clients, late], 800);
+  for (const k of rest) {
+    assert.equal(k.race.entries.size, 4);
+    assert.equal(k.race.raceId, raceId);
+    assert.equal(k.race.phase, 'racing');
+    assert.ok(!k.race.entries.has(late.room.id));
+  }
+  late.room.leave();
+  await run(hub, clients, 500);
+});
+
+// ---------------------------------------------------------------------------
+console.log('Cheating attempts (seen from honest clients)');
+await test('a teleporting client that claims an instant win is not classified as a finisher', async () => {
+  const rest = clients.slice(1, 5);
+  const cheater = rest[3];
+  const honest = rest.slice(0, 3);
+  let n = 0;
+  cheater.cheat = (c) => {
+    // Jump straight to just past the finish line and claim the finish.
+    const me = c.race.me;
+    if (c.race.phase !== 'racing' || me.finished) return;
+    if (++n < 30) return;
+    const p = track.pointAt(200);
+    me.car.x = p.x;
+    me.car.y = p.y;
+    c.race._finish(me, 900);
+  };
+  const done = await run(hub, clients, 150000, () => honest.every((k) => k.results));
+  assert.ok(done);
+  for (const k of honest) {
+    const row = k.results.find((r) => r.id === cheater.room.id);
+    assert.equal(row.finished, false, 'fake finish rejected');
+    assert.equal(row.pos, 4, 'classified behind the three real finishers');
+    assert.ok(k.results[0].finished && k.results[0].id !== cheater.room.id);
+  }
+  cheater.cheat = null;
+});
+await test('a client that reports an impossibly early finish time is clamped', async () => {
+  const rest = clients.slice(1, 5);
+  await run(hub, clients, 2000);
+  const host = rest[0];
+  for (const k of rest) k.results = null;
+  assert.ok(host.race.hostStart(gridCandidates(host.room.players), 1));
+  const liar = rest[2];
+  const orig = liar.race._finish.bind(liar.race);
+  liar.race._finish = (e, time) => orig(e, e.isMe ? 1000 : time); // "I finished in 1 second"
+  const done = await run(hub, clients, 150000, () => rest.every((k) => k.results));
+  liar.race._finish = orig;
+  assert.ok(done);
+  const seen = host.results.find((r) => r.id === liar.room.id);
+  assert.ok(seen.time > botLapMs * 0.6, `liar's accepted time ${seen.time} ms is realistic`);
+});
+
+console.log(`\n${passed} checks passed${process.exitCode ? ', SOME FAILED' : ''}`);

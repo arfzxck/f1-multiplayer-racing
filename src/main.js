@@ -1,0 +1,321 @@
+import './styles/main.css';
+import './styles/menu.css';
+import './styles/lobby.css';
+import './styles/game.css';
+
+import { MIN_PLAYERS } from './utils/Constants.js';
+import { formatTime } from './utils/Helpers.js';
+import { loadPlayerId, loadProfile, loadSettings, storePlayerId } from './utils/Storage.js';
+import { Track } from './game/Track.js';
+import { Input } from './game/Input.js';
+import { GameEngine } from './game/GameEngine.js';
+import { AudioManager } from './audio/AudioManager.js';
+import { RoomManager, newPlayerId } from './multiplayer/RoomManager.js';
+import { RaceManager } from './multiplayer/RaceManager.js';
+import { gridCandidates, normalizeCode, raceInProgress } from './multiplayer/PlayerManager.js';
+import { SupabaseTransport, isSupabaseConfigured, saveResults, saveRoom, supabaseConfigProblem } from './multiplayer/SupabaseClient.js';
+import { LocalTransport } from './multiplayer/LocalTransport.js';
+import { $, closeModal, currentScreen, modal, showScreen, toast } from './ui/Dom.js';
+import { initMenu } from './ui/MainMenu.js';
+import { initLobby } from './ui/Lobby.js';
+import { initHUD } from './ui/HUD.js';
+import { initResults } from './ui/Results.js';
+import { initSettings } from './ui/Settings.js';
+
+const params = new URLSearchParams(location.search);
+const localMode = params.get('local') === '1';
+
+const app = {
+  track: new Track(),
+  settings: loadSettings(),
+  profile: loadProfile(),
+  room: null,
+  solo: false,
+  // 'supabase' = real online play, 'local' = same-browser test mode, null = not set up yet
+  backend: localMode ? 'local' : isSupabaseConfigured() ? 'supabase' : null,
+  touch: window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window,
+};
+app.audio = new AudioManager(app.settings);
+app.input = new Input();
+app.race = new RaceManager(app.track);
+app.engine = new GameEngine($('#game'), app);
+document.body.classList.toggle('touch-ui', app.touch);
+app.input.bindTouch($('#touch'));
+
+let playerId = loadPlayerId(newPlayerId);
+let endTimer = null;
+
+// The first tap or key press unlocks audio (browsers block sound before that).
+const unlock = () => {
+  app.audio.unlock();
+  app.audio.startMusic();
+};
+window.addEventListener('pointerdown', unlock, { once: true });
+window.addEventListener('keydown', unlock, { once: true });
+
+// ---------------------------------------------------------------------------
+// Setup help
+// ---------------------------------------------------------------------------
+function showSetupHelp() {
+  const problem = supabaseConfigProblem();
+  const why =
+    problem === 'secret_key'
+      ? '<p><b>The key in the configuration is a secret / service-role key.</b> That key must never be put in a website. Replace it with the public <code>publishable</code> (or legacy <code>anon</code>) key.</p>'
+      : problem === 'bad_url'
+        ? '<p><b>The Supabase URL in the configuration does not look right.</b> It should look like <code>https://abcdefgh.supabase.co</code>.</p>'
+        : '<p>Online play uses a free Supabase project as the realtime server. It has not been connected yet.</p>';
+  modal({
+    title: 'Online multiplayer needs a one-time setup',
+    body: `${why}
+      <ol>
+        <li>Create a free project at <code>supabase.com</code>.</li>
+        <li>Open <b>Project Settings &rarr; API Keys</b> and copy the <b>Project URL</b> and the <b>publishable</b> key.</li>
+        <li>Paste both into <code>src/supabase.config.js</code>, then commit and push. The site redeploys by itself.</li>
+      </ol>
+      <p>Full steps, including the optional database tables, are in <code>README.md</code>.</p>
+      <p>Meanwhile you can practise alone, or try the lobby and race flow between tabs of this browser in local test mode.</p>`,
+    actions: [
+      { label: 'Close' },
+      {
+        label: 'Local test mode',
+        primary: true,
+        onClick: () => {
+          const u = new URL(location.href);
+          u.searchParams.set('local', '1');
+          location.href = u.toString();
+        },
+      },
+    ],
+  });
+}
+
+// ---------------------------------------------------------------------------
+// UI modules
+// ---------------------------------------------------------------------------
+const menu = initMenu(app);
+const lobby = initLobby(app);
+const hud = initHUD(app);
+const results = initResults(app);
+initSettings(app);
+app.engine.onFrame = (dt) => {
+  if (currentScreen() === 'game') hud.update(dt);
+};
+
+const status = $('#menu-status');
+if (app.backend === 'supabase') status.textContent = 'Online multiplayer is ready. Create a room and share the code.';
+else if (app.backend === 'local') status.innerHTML = '<b>Local test mode.</b> Rooms only connect tabs of this browser on this device. <a id="exit-local">Exit test mode</a>';
+else status.innerHTML = '<b>Online play is not set up yet.</b> Practice works now. <a id="setup-link">How to enable multiplayer</a>';
+$('#setup-link')?.addEventListener('click', showSetupHelp);
+$('#exit-local')?.addEventListener('click', () => {
+  const u = new URL(location.href);
+  u.searchParams.delete('local');
+  location.href = u.toString();
+});
+
+// ---------------------------------------------------------------------------
+// Rooms
+// ---------------------------------------------------------------------------
+app.inviteUrl = (code) => {
+  const u = new URL(location.origin + location.pathname);
+  u.searchParams.set('room', code);
+  if (app.backend === 'local') u.searchParams.set('local', '1');
+  return u.toString();
+};
+
+const setRoomInUrl = (code) => {
+  const u = new URL(location.href);
+  if (code) u.searchParams.set('room', code);
+  else u.searchParams.delete('room');
+  history.replaceState(null, '', u.toString());
+};
+
+app.connectRoom = async (kind, code) => {
+  if (!app.backend) {
+    showSetupHelp();
+    return;
+  }
+  if (app.room) app.leaveRoom(false);
+  const room = new RoomManager(() => (app.backend === 'local' ? new LocalTransport() : new SupabaseTransport()), playerId);
+  room.on('identity', (id) => {
+    playerId = id;
+    storePlayerId(id);
+  });
+  if (kind === 'create') await room.create(app.profile);
+  else await room.join(code, app.profile);
+
+  app.room = room;
+  app.solo = false;
+  app.race.attachRoom(room);
+  if (room.me.color !== app.profile.color) toast(`${app.profile.color} was taken, so you got the ${room.me.color} car.`);
+
+  const refresh = () => {
+    if (currentScreen() === 'lobby') lobby.render();
+    else if (currentScreen() === 'results') results.refresh();
+  };
+  room.on('players', refresh);
+  room.on('laps', refresh);
+  room.on('joined', (p) => p.id !== room.id && room.players.length > 1 && toast(`${p.name} joined`, 'good'));
+  room.on('left', (p) => toast(`${p.name} left the room`));
+  room.on('host', (id, prev) => {
+    if (prev !== null && id === room.id) toast('The host left. You are the host now.', 'good');
+    refresh();
+  });
+  room.on('conn', (online) => {
+    toast(online ? 'Reconnected' : 'Connection lost. Reconnecting…', online ? 'good' : '');
+    refresh();
+  });
+  room.on('colorChanged', (c) => toast(`Colour clash: you now have the ${c} car.`));
+  room.on('kicked', () => {
+    app.race.abort();
+    app.race.detachRoom();
+    app.room = null;
+    setRoomInUrl(null);
+    showScreen('menu');
+    toast('That room just filled up.');
+  });
+
+  setRoomInUrl(room.code);
+  showScreen('lobby');
+  lobby.render();
+  if (kind === 'create' && app.backend === 'supabase') saveRoom(room.code, room.me.name, room.laps);
+};
+
+app.leaveRoom = (toMenu = true) => {
+  clearTimeout(endTimer);
+  app.race.abort();
+  app.race.detachRoom();
+  app.room?.leave();
+  app.room = null;
+  app.solo = false;
+  app.audio.setEngine(false);
+  app.input.enabled = false;
+  app.engine.mode = 'attract';
+  setRoomInUrl(null);
+  if (toMenu) showScreen('menu');
+};
+
+app.hostStart = () => {
+  const room = app.room;
+  if (!room || !room.isHost) return;
+  if (raceInProgress(room.players)) return toast('A race is still running.');
+  const grid = gridCandidates(room.players);
+  if (grid.length < MIN_PLAYERS) return toast('At least 2 drivers must be ready.');
+  app.race.hostStart(grid, room.laps);
+};
+
+app.rematch = () => {
+  app.audio.play('click');
+  if (app.solo) return app.startPractice();
+  const room = app.room;
+  if (!room) return;
+  if (room.isHost) {
+    room.setReady(true);
+    app.hostStart();
+  } else {
+    room.setReady(!room.me.ready);
+    results.refresh();
+  }
+};
+
+app.backToLobby = () => {
+  if (!app.room) return;
+  app.room.setStatus('lobby', false);
+  app.engine.mode = 'attract';
+  showScreen('lobby');
+  lobby.render();
+};
+
+app.startPractice = () => {
+  app.audio.unlock();
+  if (app.room) app.leaveRoom(false);
+  app.solo = true;
+  const name = app.profile.name.trim() || 'You';
+  app.race.startSolo({ ...app.profile, name }, 3);
+};
+
+// ---------------------------------------------------------------------------
+// Race events
+// ---------------------------------------------------------------------------
+const race = app.race;
+
+race.on('start', () => {
+  clearTimeout(endTimer);
+  closeModal();
+  app.room?.setStatus('racing', false);
+  app.engine.mode = 'race';
+  app.input.enabled = true;
+  app.input.releaseAll();
+  hud.reset();
+  showScreen('game');
+  app.audio.setEngine(true);
+});
+race.on('count', (c) => {
+  hud.count(c);
+  if (c <= 3) app.audio.play('light');
+});
+race.on('go', () => {
+  hud.go();
+  app.audio.play('go');
+});
+race.on('lap', ({ lap, lapTime }) => {
+  hud.setLastLap(lapTime);
+  app.audio.play('lap');
+  if (lap === race.laps) hud.banner('Final lap', `Last lap ${formatTime(lapTime)}`);
+  else hud.banner(`Lap ${lap}/${race.laps}`, `Last lap ${formatTime(lapTime)}`);
+});
+race.on('finish', ({ time, position }) => {
+  app.audio.play('finish');
+  const waiting = [...race.entries.values()].some((e) => !e.finished && !e.dnf);
+  hud.banner(`Finished P${position}`, waiting ? `${formatTime(time)} · waiting for the others` : formatTime(time), 0);
+});
+race.on('playerFinish', (e) => toast(`${e.car.name} finished`));
+race.on('retired', (e) => toast(`${e.car.name} disconnected and is out of the race`));
+race.on('startedWithoutMe', () => toast('A race started without you. Get ready for the next one.'));
+race.on('end', (table) => {
+  const raceId = race.raceId;
+  const laps = race.laps;
+  const room = app.room;
+  if (room && room.isHost && app.backend === 'supabase') saveResults(room.code, raceId, laps, table);
+  // Let the chequered-flag moment breathe before the results appear.
+  endTimer = setTimeout(() => {
+    if (race.raceId !== raceId || race.phase !== 'ended') return;
+    app.audio.setEngine(false);
+    app.input.enabled = false;
+    app.room?.setStatus('results', false);
+    results.show(table, laps);
+    showScreen('results');
+    const mine = table.find((r) => r.isMe);
+    if (mine && mine.pos === 1 && mine.finished) app.audio.play('victory');
+  }, 2200);
+});
+
+// ---------------------------------------------------------------------------
+// In-race buttons
+// ---------------------------------------------------------------------------
+$('#hud-mute').addEventListener('click', (e) => {
+  app.audio.unlock();
+  app.audio.setMuted(!app.audio.muted);
+  e.currentTarget.textContent = app.audio.muted ? '\u{1F507}' : '\u{1F50A}';
+});
+$('#hud-quit').addEventListener('click', () => {
+  modal({
+    title: app.solo ? 'End practice?' : 'Leave the race?',
+    body: app.solo ? '<p>Your practice session will end.</p>' : '<p>You will leave the room and be classified as retired.</p>',
+    actions: [{ label: 'Keep racing' }, { label: 'Leave', primary: true, onClick: () => app.leaveRoom() }],
+  });
+});
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && currentScreen() === 'game' && $('#modal').classList.contains('hidden')) $('#hud-quit').click();
+});
+
+// Leave cleanly when the page closes so the others see it immediately.
+window.addEventListener('pagehide', () => app.room?.leave());
+
+// Handle for the automated browser tests. Not present in the production build.
+if (import.meta.env.DEV) window.__app = app;
+
+app.engine.start();
+
+// Invite links open straight on the join form.
+const invited = normalizeCode(params.get('room'));
+if (invited.length === 6) menu.openPlay('join', invited);

@@ -1,0 +1,65 @@
+import { COLOR_IDS, DESIGN_IDS } from './Constants.js';
+import { clamp } from './Helpers.js';
+
+const SETTINGS_KEY = 'f1mp.settings.v1';
+const PROFILE_KEY = 'f1mp.profile.v1';
+
+const read = (key) => {
+  try {
+    return JSON.parse(localStorage.getItem(key)) || {};
+  } catch {
+    return {};
+  }
+};
+const write = (key, value) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage unavailable (private mode): preferences just won't persist */
+  }
+};
+
+export function loadSettings() {
+  const s = read(SETTINGS_KEY);
+  const num = (v, d, a, b) => (typeof v === 'number' && isFinite(v) ? clamp(v, a, b) : d);
+  return {
+    volume: num(s.volume, 0.8, 0, 1),
+    music: num(s.music, 0.5, 0, 1),
+    sfx: s.sfx !== false,
+    quality: ['low', 'medium', 'high'].includes(s.quality) ? s.quality : 'high',
+    sensitivity: num(s.sensitivity, 1, 0.5, 1.6),
+    fullscreen: s.fullscreen === true,
+  };
+}
+export const saveSettings = (s) => write(SETTINGS_KEY, s);
+
+export function loadProfile() {
+  const p = read(PROFILE_KEY);
+  return {
+    name: typeof p.name === 'string' ? p.name.slice(0, 14) : '',
+    color: COLOR_IDS.includes(p.color) ? p.color : 'red',
+    design: DESIGN_IDS.includes(p.design) ? p.design : 'arrow',
+  };
+}
+export const saveProfile = (p) => write(PROFILE_KEY, p);
+
+/** Per-tab identity, so two tabs in one browser are two different players. */
+export function loadPlayerId(make) {
+  try {
+    let id = sessionStorage.getItem('f1mp.pid');
+    if (!id) {
+      id = make();
+      sessionStorage.setItem('f1mp.pid', id);
+    }
+    return id;
+  } catch {
+    return make();
+  }
+}
+export function storePlayerId(id) {
+  try {
+    sessionStorage.setItem('f1mp.pid', id);
+  } catch {
+    /* ignore */
+  }
+}

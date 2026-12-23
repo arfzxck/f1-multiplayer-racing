@@ -1,0 +1,200 @@
+import { PHYS, colorById } from '../utils/Constants.js';
+import { clamp, formatTime } from '../utils/Helpers.js';
+import { speedToKmh } from '../game/Renderer.js';
+import { $, $$ } from './Dom.js';
+import { renderBoard } from './Leaderboard.js';
+
+const ARC = 252; // length of the speedometer arc path
+
+export function initHUD(app) {
+  const el = {
+    pos: $('#hud-pos'),
+    of: $('#hud-of'),
+    lap: $('#hud-lap'),
+    laps: $('#hud-laps'),
+    time: $('#hud-time'),
+    last: $('#hud-last'),
+    speed: $('#hud-speed'),
+    arc: $('#speed-arc'),
+    throttle: $('#bar-throttle'),
+    brake: $('#bar-brake'),
+    boost: $('#bar-boost'),
+    boostBar: $('.boost-bar'),
+    board: $('#board'),
+    lights: $('#lights'),
+    lightsText: $('#lights-text'),
+    banner: $('#race-banner'),
+    status: $('#hud-status'),
+    map: $('#minimap'),
+  };
+  const lamps = $$('#lights i');
+  const track = app.track;
+
+  // --- minimap: the outline is drawn once, the dots every frame ---
+  const MW = 200;
+  const MH = 150;
+  const mdpr = Math.min(window.devicePixelRatio || 1, 2);
+  el.map.width = MW * mdpr;
+  el.map.height = MH * mdpr;
+  const mctx = el.map.getContext('2d');
+  const b = track.bounds;
+  const pad = 190;
+  const mscale = Math.min(MW / (b.maxX - b.minX - 2 * pad), MH / (b.maxY - b.minY - 2 * pad));
+  const mox = (MW - (b.maxX - b.minX - 2 * pad) * mscale) / 2 - (b.minX + pad) * mscale;
+  const moy = (MH - (b.maxY - b.minY - 2 * pad) * mscale) / 2 - (b.minY + pad) * mscale;
+  const outline = document.createElement('canvas');
+  outline.width = el.map.width;
+  outline.height = el.map.height;
+  {
+    const c = outline.getContext('2d');
+    c.setTransform(mdpr, 0, 0, mdpr, 0, 0);
+    c.beginPath();
+    for (let i = 0; i < track.n; i += 2) c.lineTo(track.px[i] * mscale + mox, track.py[i] * mscale + moy);
+    c.closePath();
+    c.lineJoin = 'round';
+    c.strokeStyle = 'rgba(255,255,255,0.85)';
+    c.lineWidth = 6;
+    c.stroke();
+    c.strokeStyle = '#23252b';
+    c.lineWidth = 3.6;
+    c.stroke();
+    const s = track.pointAt(0);
+    c.fillStyle = '#e3122b';
+    c.fillRect(s.x * mscale + mox - 1.5, s.y * mscale + moy - 6, 3, 12);
+  }
+
+  let boardTimer = 0;
+  let bannerTimer = null;
+  let lightsTimer = null;
+  let lastLap = null;
+  let wrongWay = 0;
+  let wrongShown = false;
+
+  function banner(text, sub = '', ms = 2200, warn = false) {
+    clearTimeout(bannerTimer);
+    el.banner.className = `race-banner ${warn ? 'warn' : ''}`;
+    el.banner.textContent = text;
+    if (sub) {
+      const s = document.createElement('small');
+      s.textContent = sub;
+      el.banner.appendChild(s);
+    }
+    if (ms) bannerTimer = setTimeout(() => el.banner.classList.add('hidden'), ms);
+  }
+  const hideBanner = () => {
+    clearTimeout(bannerTimer);
+    el.banner.classList.add('hidden');
+  };
+
+  function reset() {
+    lastLap = null;
+    wrongWay = 0;
+    wrongShown = false;
+    boardTimer = 0;
+    el.last.textContent = '--';
+    el.time.textContent = formatTime(0);
+    hideBanner();
+    clearTimeout(lightsTimer);
+    el.lights.classList.add('hidden');
+    $('#touch').classList.toggle('hidden', !app.touch);
+  }
+
+  function count(c) {
+    clearTimeout(lightsTimer);
+    el.lights.classList.remove('hidden');
+    const red = c <= 3 ? 4 - c : 0;
+    lamps.forEach((l, i) => (l.className = i < red ? 'red' : ''));
+    el.lightsText.className = '';
+    el.lightsText.textContent = c <= 3 ? String(c) : 'GET READY';
+    if (c <= 3) {
+      void el.lightsText.offsetWidth; // restart the pop animation
+      el.lightsText.className = 'pop';
+    }
+  }
+
+  function go() {
+    el.lights.classList.remove('hidden');
+    lamps.forEach((l) => (l.className = 'green'));
+    el.lightsText.textContent = 'GO!';
+    void el.lightsText.offsetWidth;
+    el.lightsText.className = 'pop go';
+    lightsTimer = setTimeout(() => el.lights.classList.add('hidden'), 1400);
+  }
+
+  function setLastLap(ms) {
+    lastLap = ms;
+    el.last.textContent = formatTime(ms);
+  }
+
+  function update(dt) {
+    const race = app.race;
+    const me = race.me;
+    if (!me) return;
+    const car = me.car;
+    const rt = race.raceTime();
+
+    el.time.textContent = formatTime(me.finished ? me.finishTime : Math.max(0, rt));
+    const kmh = speedToKmh(car.speed);
+    el.speed.textContent = kmh;
+    el.arc.style.strokeDashoffset = String(ARC * (1 - clamp(car.speed / PHYS.VTOP_BOOST, 0, 1)));
+    el.arc.classList.toggle('boost', car.boosting);
+    el.throttle.style.height = `${car.throttle * 100}%`;
+    el.brake.style.height = car.braking || (app.input.state.brake && race.phase === 'racing') ? '100%' : '0%';
+    el.boost.style.width = `${car.boostEnergy * 100}%`;
+    el.boostBar.classList.toggle('active', car.boosting);
+    el.boostBar.classList.toggle('low', !car.boosting && car.boostEnergy < PHYS.BOOST_MIN);
+
+    boardTimer -= dt;
+    let rows = null;
+    if (boardTimer <= 0) {
+      boardTimer = 0.25;
+      rows = race.standings();
+      renderBoard(el.board, rows, race.laps);
+      const idx = rows.findIndex((r) => r.isMe);
+      el.pos.textContent = idx + 1;
+      el.of.textContent = `/${rows.length}`;
+      el.lap.textContent = rows[idx] ? rows[idx].lap : 1;
+      el.laps.textContent = `/${race.laps}`;
+      const r = app.room;
+      el.status.textContent = r && !r.online ? 'Reconnecting…' : '';
+    }
+
+    // Wrong-way warning: moving against the circuit direction for a moment.
+    if (race.phase === 'racing' && !me.finished && car.speed > 90) {
+      const near = car.near;
+      const along = (car.vx * near.tx + car.vy * near.ty) / car.speed;
+      wrongWay = along < -0.4 ? wrongWay + dt : 0;
+    } else wrongWay = 0;
+    if (wrongWay > 0.9 && !wrongShown) {
+      wrongShown = true;
+      banner('Wrong way', 'Turn around', 0, true);
+    } else if (wrongWay === 0 && wrongShown) {
+      wrongShown = false;
+      hideBanner();
+    }
+
+    // Minimap
+    mctx.setTransform(1, 0, 0, 1, 0, 0);
+    mctx.clearRect(0, 0, el.map.width, el.map.height);
+    mctx.drawImage(outline, 0, 0);
+    mctx.setTransform(mdpr, 0, 0, mdpr, 0, 0);
+    for (const e of race.entries.values()) {
+      if (e.isMe || e.dnf) continue;
+      mctx.fillStyle = colorById(e.car.color).hex;
+      mctx.globalAlpha = e.connected ? 1 : 0.4;
+      mctx.beginPath();
+      mctx.arc(e.car.x * mscale + mox, e.car.y * mscale + moy, 3.6, 0, Math.PI * 2);
+      mctx.fill();
+    }
+    mctx.globalAlpha = 1;
+    mctx.fillStyle = colorById(car.color).hex;
+    mctx.strokeStyle = '#fff';
+    mctx.lineWidth = 2;
+    mctx.beginPath();
+    mctx.arc(car.x * mscale + mox, car.y * mscale + moy, 5, 0, Math.PI * 2);
+    mctx.fill();
+    mctx.stroke();
+  }
+
+  return { update, reset, count, go, banner, hideBanner, setLastLap, get lastLap() { return lastLap; } };
+}

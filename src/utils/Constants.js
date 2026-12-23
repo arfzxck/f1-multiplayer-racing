@@ -1,0 +1,89 @@
+// Shared constants. No DOM access here: this file is also loaded by the Node tests.
+
+export const MAX_PLAYERS = 6;
+export const MIN_PLAYERS = 2;
+export const DEFAULT_LAPS = 3;
+export const LAP_OPTIONS = [1, 2, 3, 5, 7, 10];
+export const ROOM_CODE_LENGTH = 6;
+// No 0/O, 1/I/L: codes are read aloud and typed on phones.
+export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+export const COLORS = [
+  { id: 'red', name: 'Red', hex: '#e3122b', dark: '#7d0715', team: 'Scarlet Apex' },
+  { id: 'blue', name: 'Blue', hex: '#1f6dff', dark: '#0b2f80', team: 'Azure Velocity' },
+  { id: 'yellow', name: 'Yellow', hex: '#ffd21a', dark: '#8a6c00', team: 'Solar Flare' },
+  { id: 'green', name: 'Green', hex: '#19c463', dark: '#0a6331', team: 'Emerald Torque' },
+  { id: 'purple', name: 'Purple', hex: '#9a4dff', dark: '#47198a', team: 'Violet Storm' },
+  { id: 'white', name: 'White', hex: '#f1f3f6', dark: '#7e8794', team: 'Ghost Works' },
+];
+export const COLOR_IDS = COLORS.map((c) => c.id);
+export const colorById = (id) => COLORS.find((c) => c.id === id) || COLORS[0];
+
+export const DESIGNS = [
+  { id: 'arrow', name: 'Arrow GP', blurb: 'Centre stripe' },
+  { id: 'viper', name: 'Viper RS', blurb: 'Twin side flashes' },
+  { id: 'titan', name: 'Titan X', blurb: 'Two-tone body' },
+];
+export const DESIGN_IDS = DESIGNS.map((d) => d.id);
+
+// World units are pixels. A car is 46 units long (~5.6 m), so 1 m is about 8 units.
+export const TRACK = {
+  HALF_WIDTH: 80, // asphalt half width
+  RUNOFF: 70, // grass between asphalt edge and the barrier
+  START_X: 2300, // start/finish line position on the main straight
+  SECTORS: 24, // timing sectors used for lap validation
+  SAMPLE_STEP: 10,
+};
+
+export const PHYS = {
+  FIXED_DT: 1 / 120,
+  VTOP: 680,
+  VTOP_BOOST: 820,
+  ACCEL: 470,
+  ACCEL_BOOST: 760,
+  BRAKE: 950,
+  REVERSE_ACCEL: 260,
+  REVERSE_VMAX: 170,
+  ROLL: 55,
+  ROLL_K: 0.1,
+  HANDBRAKE_DECEL: 420,
+  WHEELBASE: 30,
+  MAX_STEER: 0.6,
+  LAT_ACC: 760, // steering is limited so the car never asks for more lateral acceleration than this
+  GRIP: 10,
+  GRIP_DRIFT: 5.5,
+  GRIP_HANDBRAKE: 1.6,
+  DRIFT_START: 560,
+  DRIFT_FULL: 760,
+  GRASS_ENGINE: 0.5,
+  GRASS_DRAG: 0.9,
+  GRASS_GRIP: 0.5,
+  STEER_RATE: 5.5,
+  STEER_RETURN: 8,
+  BOOST_DURATION: 3,
+  BOOST_RECHARGE: 9,
+  BOOST_COOLDOWN: 2,
+  BOOST_MIN: 0.2,
+  CAR_RADIUS: 12,
+  CAR_CIRCLE_OFFSET: 11,
+  RESTITUTION: 0.3,
+  KMH: 0.45, // units/s -> km/h
+};
+
+export const NET = {
+  SEND_HZ: 10,
+  IDLE_SEND_MS: 400, // countdown / after finishing
+  INTERP_DELAY_MS: 130,
+  EXTRAP_MAX_MS: 300,
+  BUFFER: 24,
+  STALE_MS: 4000,
+};
+
+export const RACE = {
+  COUNTDOWN_MS: 5500,
+  FINISH_GRACE_MS: 30000, // time the rest of the field gets after the winner finishes
+  DC_GRACE_MS: 12000, // a disconnected racer is retired after this long
+  END_WAIT_MS: 1200,
+  CLAIM_TOLERANCE_MS: 1500,
+  MAX_CLAIM_LEAD_MS: 2500,
+};

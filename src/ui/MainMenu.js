@@ -1,0 +1,212 @@
+import { COLORS, DESIGNS, colorById } from '../utils/Constants.js';
+import { sanitizeName } from '../utils/Helpers.js';
+import { saveProfile } from '../utils/Storage.js';
+import { drawCarShape, paintCarPreview } from '../game/CarSprites.js';
+import { normalizeCode } from '../multiplayer/PlayerManager.js';
+import { $, $$, currentScreen, showScreen } from './Dom.js';
+
+/** Build a colour picker. `taken` returns the colours that cannot be chosen. */
+export function buildSwatches(root, getSelected, onPick, taken = () => []) {
+  const render = () => {
+    const blocked = taken();
+    root.innerHTML = '';
+    for (const c of COLORS) {
+      const b = document.createElement('button');
+      b.className = `swatch ${getSelected() === c.id ? 'sel' : ''}`;
+      b.style.background = `linear-gradient(160deg, ${c.hex}, ${c.dark})`;
+      b.title = `${c.name} (${c.team})`;
+      b.setAttribute('aria-label', c.name);
+      b.disabled = blocked.includes(c.id);
+      b.addEventListener('click', () => {
+        onPick(c.id);
+        render();
+      });
+      root.appendChild(b);
+    }
+  };
+  render();
+  return render;
+}
+
+export function buildDesigns(root, getColor, getSelected, onPick) {
+  const render = () => {
+    root.innerHTML = '';
+    for (const d of DESIGNS) {
+      const b = document.createElement('button');
+      b.className = `design ${getSelected() === d.id ? 'sel' : ''}`;
+      const cv = document.createElement('canvas');
+      b.appendChild(cv);
+      b.insertAdjacentHTML('beforeend', `<b>${d.name}</b><small>${d.blurb}</small>`);
+      b.addEventListener('click', () => {
+        onPick(d.id);
+        render();
+      });
+      root.appendChild(b);
+      paintCarPreview(cv, getColor(), d.id);
+    }
+  };
+  render();
+  return render;
+}
+
+export function initMenu(app) {
+  const profile = app.profile;
+
+  // --- main menu ---
+  $$('#screen-menu [data-act]').forEach((b) =>
+    b.addEventListener('click', () => {
+      app.audio.unlock();
+      app.audio.play('click');
+      const act = b.dataset.act;
+      if (act === 'play' || act === 'create') openPlay('create');
+      else if (act === 'join') openPlay('join');
+      else if (act === 'practice') app.startPractice();
+      else if (act === 'howto') showScreen('howto');
+      else if (act === 'settings') showScreen('settings');
+    }),
+  );
+  $$('[data-back]').forEach((b) =>
+    b.addEventListener('click', () => {
+      app.audio.play('click');
+      showScreen('menu');
+    }),
+  );
+  $('#menu-teams').innerHTML = COLORS.map((c) => `<span class="team-chip"><i style="background:${c.hex}"></i>${c.team}</span>`).join('');
+
+  // --- hero car on the menu ---
+  const hero = $('#menu-car');
+  const hctx = hero.getContext('2d');
+  let t = 0;
+  let last = performance.now();
+  const drawHero = (ts) => {
+    requestAnimationFrame(drawHero);
+    if (currentScreen() !== 'menu' || document.hidden) {
+      last = ts;
+      return;
+    }
+    const dt = Math.min(0.05, (ts - last) / 1000);
+    last = ts;
+    t += dt;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = hero.clientWidth;
+    const h = hero.clientHeight;
+    if (hero.width !== Math.round(w * dpr) || hero.height !== Math.round(h * dpr)) {
+      hero.width = Math.round(w * dpr);
+      hero.height = Math.round(h * dpr);
+    }
+    hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    hctx.clearRect(0, 0, w, h);
+    const scale = Math.min(w / 62, h / 34);
+    hctx.save();
+    hctx.translate(w / 2, h / 2);
+    hctx.rotate(-0.2);
+    // Speed streaks behind the car
+    const col = colorById(profile.color);
+    for (let i = 0; i < 18; i++) {
+      const y = ((i * 37) % 30) - 15;
+      const phase = (t * (1.2 + (i % 4) * 0.4) + i * 0.37) % 1;
+      const x = -20 * scale - phase * w * 0.7;
+      const len = (30 + (i % 5) * 26) * (scale / 8);
+      hctx.strokeStyle = i % 3 === 0 ? col.hex : 'rgba(255,255,255,0.5)';
+      hctx.globalAlpha = (1 - phase) * 0.5;
+      hctx.lineWidth = i % 3 === 0 ? 3 : 1.5;
+      hctx.beginPath();
+      hctx.moveTo(x, y * scale * 0.72);
+      hctx.lineTo(x - len, y * scale * 0.72);
+      hctx.stroke();
+    }
+    hctx.globalAlpha = 1;
+    hctx.translate(Math.sin(t * 1.7) * 6, Math.sin(t * 9) * 0.8);
+    hctx.scale(scale, scale);
+    hctx.fillStyle = 'rgba(0,0,0,0.45)';
+    hctx.beginPath();
+    hctx.ellipse(1, 4, 25, 10, 0, 0, Math.PI * 2);
+    hctx.fill();
+    drawCarShape(hctx, profile.color, profile.design);
+    hctx.restore();
+  };
+  requestAnimationFrame(drawHero);
+
+  // --- driver setup ---
+  const nick = $('#nick');
+  nick.value = profile.name;
+  nick.addEventListener('input', () => {
+    profile.name = nick.value;
+    saveProfile(profile);
+  });
+  const teamName = $('#team-name');
+  let renderDesigns = () => {};
+  const setTeam = () => (teamName.textContent = `Team: ${colorById(profile.color).team}`);
+  buildSwatches($('#color-picker'), () => profile.color, (id) => {
+    profile.color = id;
+    saveProfile(profile);
+    setTeam();
+    renderDesigns();
+  });
+  renderDesigns = buildDesigns($('#design-picker'), () => profile.color, () => profile.design, (id) => {
+    profile.design = id;
+    saveProfile(profile);
+  });
+  setTeam();
+
+  const setTab = (tab) => {
+    $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    $$('.tab-body').forEach((b) => b.classList.toggle('hidden', b.dataset.body !== tab));
+    $('#play-error').textContent = '';
+  };
+  $$('.tab').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+
+  const codeInput = $('#join-code');
+  codeInput.addEventListener('input', () => (codeInput.value = normalizeCode(codeInput.value)));
+  const error = (msg) => ($('#play-error').textContent = msg || '');
+  const readName = () => {
+    const raw = nick.value.trim();
+    if (!raw) {
+      error('Enter a nickname first.');
+      nick.focus();
+      return false;
+    }
+    profile.name = sanitizeName(raw);
+    nick.value = profile.name;
+    saveProfile(profile);
+    return true;
+  };
+  const busy = (on) => {
+    $('#btn-create').disabled = on;
+    $('#btn-join').disabled = on;
+  };
+  const go = async (kind) => {
+    app.audio.unlock();
+    error('');
+    if (!readName()) return;
+    const code = normalizeCode(codeInput.value);
+    if (kind === 'join' && code.length !== 6) {
+      error('Enter the 6-character room code.');
+      codeInput.focus();
+      return;
+    }
+    busy(true);
+    try {
+      await app.connectRoom(kind, code);
+    } catch (err) {
+      error(err.message || 'Something went wrong. Please try again.');
+    } finally {
+      busy(false);
+    }
+  };
+  $('#btn-create').addEventListener('click', () => go('create'));
+  $('#btn-join').addEventListener('click', () => go('join'));
+  codeInput.addEventListener('keydown', (e) => e.key === 'Enter' && go('join'));
+  nick.addEventListener('keydown', (e) => e.key === 'Enter' && nick.blur());
+
+  function openPlay(tab, code) {
+    setTab(tab);
+    if (code) codeInput.value = normalizeCode(code);
+    $('#play-mode').textContent = app.backend === 'local' ? 'Local test mode: only tabs in this browser on this device can join.' : '';
+    showScreen('play');
+    renderDesigns();
+    if (!nick.value) nick.focus();
+  }
+
+  return { openPlay };
+}

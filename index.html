@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0c0f" />
+    <meta name="description" content="Top-down online racing for up to 6 players. Create a room, share the code, race your friends." />
+    <title>F1 Multiplayer Racing</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Titillium+Web:ital,wght@0,400;0,600;0,700;1,700&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <canvas id="game" aria-label="Race view"></canvas>
+    <div id="dim"></div>
+
+    <div id="app">
+      <!-- MAIN MENU -->
+      <section id="screen-menu" class="screen active">
+        <div class="menu-wrap">
+          <div class="menu-left">
+            <p class="eyebrow"><span class="dot"></span> Kestrel Ring &middot; 6-player online</p>
+            <h1 class="title">F1 <em>Multiplayer</em><br />Racing</h1>
+            <p class="tagline">Be the first to cross the finish line.</p>
+            <nav class="menu-nav">
+              <button class="btn btn-primary btn-xl" data-act="play"><span>Play Multiplayer</span><i>&#9654;</i></button>
+              <div class="menu-row">
+                <button class="btn" data-act="create">Create Room</button>
+                <button class="btn" data-act="join">Join Room</button>
+              </div>
+              <div class="menu-row">
+                <button class="btn btn-ghost" data-act="practice">Practice Laps</button>
+                <button class="btn btn-ghost" data-act="howto">How to Play</button>
+                <button class="btn btn-ghost" data-act="settings">Settings</button>
+              </div>
+            </nav>
+            <p id="menu-status" class="menu-status"></p>
+          </div>
+          <div class="menu-right">
+            <canvas id="menu-car"></canvas>
+            <div class="menu-teams" id="menu-teams"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PROFILE + CREATE / JOIN -->
+      <section id="screen-play" class="screen">
+        <div class="panel panel-wide">
+          <header class="panel-head">
+            <button class="back" data-back>&#8592; Back</button>
+            <h2>Driver Setup</h2>
+          </header>
+          <div class="play-grid">
+            <div class="play-profile">
+              <label class="field">
+                <span>Nickname</span>
+                <input id="nick" type="text" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Your name" />
+              </label>
+              <div class="field">
+                <span>Car colour</span>
+                <div id="color-picker" class="swatches"></div>
+                <small id="team-name" class="hint"></small>
+              </div>
+              <div class="field">
+                <span>Car design</span>
+                <div id="design-picker" class="designs"></div>
+              </div>
+            </div>
+            <div class="play-actions">
+              <div class="tabs">
+                <button class="tab active" data-tab="create">Create Room</button>
+                <button class="tab" data-tab="join">Join Room</button>
+              </div>
+              <div class="tab-body" data-body="create">
+                <p>Start a new room and share its 6-character code. Up to 6 drivers.</p>
+                <button id="btn-create" class="btn btn-primary btn-xl"><span>Create Room</span><i>&#9654;</i></button>
+              </div>
+              <div class="tab-body hidden" data-body="join">
+                <p>Enter the room code your host shared with you.</p>
+                <input id="join-code" class="code-input" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123" />
+                <button id="btn-join" class="btn btn-primary btn-xl"><span>Join Room</span><i>&#9654;</i></button>
+              </div>
+              <p id="play-error" class="error" role="alert"></p>
+              <p id="play-mode" class="hint"></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LOBBY -->
+      <section id="screen-lobby" class="screen">
+        <div class="panel panel-wide lobby">
+          <header class="lobby-head">
+            <div>
+              <span class="label">Room code</span>
+              <div class="room-code" id="room-code">------</div>
+            </div>
+            <div class="lobby-head-actions">
+              <button id="btn-copy" class="btn btn-sm">Copy Code</button>
+              <button id="btn-share" class="btn btn-sm">Share Invite</button>
+            </div>
+            <div class="lobby-count"><span id="player-count">0/6</span><small id="conn-state">Connecting</small></div>
+          </header>
+          <div id="lobby-banner" class="banner hidden"></div>
+          <div class="lobby-grid">
+            <ol id="slots" class="slots"></ol>
+            <aside class="lobby-side">
+              <div class="field">
+                <span>Your colour</span>
+                <div id="lobby-colors" class="swatches"></div>
+              </div>
+              <div class="field">
+                <span>Your design</span>
+                <div id="lobby-designs" class="designs small"></div>
+              </div>
+              <div class="field">
+                <span>Laps <em id="laps-note"></em></span>
+                <div id="laps-picker" class="segmented"></div>
+              </div>
+              <button id="btn-ready" class="btn btn-xl btn-ready">Ready</button>
+              <button id="btn-start" class="btn btn-primary btn-xl" disabled><span>Start Race</span><i>&#9654;</i></button>
+              <p id="lobby-hint" class="hint"></p>
+              <button id="btn-leave" class="btn btn-ghost btn-sm">Leave Room</button>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- HOW TO PLAY -->
+      <section id="screen-howto" class="screen">
+        <div class="panel panel-wide">
+          <header class="panel-head">
+            <button class="back" data-back>&#8592; Back</button>
+            <h2>How to Play</h2>
+          </header>
+          <div class="howto">
+            <div class="keys-visual">
+              <div class="keypad">
+                <kbd class="k-up">W</kbd>
+                <kbd class="k-left">A</kbd><kbd class="k-down">S</kbd><kbd class="k-right">D</kbd>
+              </div>
+              <div class="keypad">
+                <kbd class="k-up">&#8593;</kbd>
+                <kbd class="k-left">&#8592;</kbd><kbd class="k-down">&#8595;</kbd><kbd class="k-right">&#8594;</kbd>
+              </div>
+              <div class="keywide"><kbd class="wide">SPACE</kbd><kbd class="mid">SHIFT</kbd></div>
+            </div>
+            <ul class="controls-list">
+              <li><b>W / &#8593;</b><span>Accelerate</span></li>
+              <li><b>S / &#8595;</b><span>Brake, then reverse</span></li>
+              <li><b>A / &#8592;</b><span>Turn left</span></li>
+              <li><b>D / &#8594;</b><span>Turn right</span></li>
+              <li><b>SPACE</b><span>Handbrake</span></li>
+              <li><b>SHIFT</b><span>Boost</span></li>
+            </ul>
+            <div class="tips">
+              <h3>Race rules</h3>
+              <p>Up to 6 drivers, one circuit, 3 laps by default. First across the line after the final lap wins. Once the winner finishes, everyone else has 30 seconds to complete the race.</p>
+              <h3>Driving tips</h3>
+              <p>Brake before the corner, not in it. Grass is slow and the barriers cost speed. Boost drains while held and needs a moment to recharge, so save it for the straights. Laps only count if you drive the whole circuit in the right direction.</p>
+              <h3>On a phone or tablet</h3>
+              <p>Steer with the arrows on the left; throttle, brake and boost are on the right. Landscape works best.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section id="screen-settings" class="screen">
+        <div class="panel">
+          <header class="panel-head">
+            <button class="back" data-back>&#8592; Back</button>
+            <h2>Settings</h2>
+          </header>
+          <div class="settings">
+            <label class="set-row"><span>Sound volume</span><input id="set-volume" type="range" min="0" max="100" /><output></output></label>
+            <label class="set-row"><span>Music volume</span><input id="set-music" type="range" min="0" max="100" /><output></output></label>
+            <label class="set-row"><span>Sound effects</span><input id="set-sfx" type="checkbox" class="toggle" /><output></output></label>
+            <div class="set-row"><span>Graphics quality</span><div id="set-quality" class="segmented"></div></div>
+            <label class="set-row"><span>Steering sensitivity</span><input id="set-sens" type="range" min="50" max="160" /><output></output></label>
+            <label class="set-row"><span>Fullscreen</span><input id="set-fullscreen" type="checkbox" class="toggle" /><output></output></label>
+            <p class="hint">Settings are saved in this browser.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- RESULTS -->
+      <section id="screen-results" class="screen">
+        <div class="panel panel-wide results">
+          <p class="eyebrow center"><span class="dot"></span> Race classification</p>
+          <h2 id="winner-line" class="winner"></h2>
+          <div id="podium" class="podium"></div>
+          <div class="table-wrap">
+            <table class="results-table">
+              <thead>
+                <tr><th>Pos</th><th>Driver</th><th>Time</th><th>Gap</th><th>Laps</th><th>Best lap</th></tr>
+              </thead>
+              <tbody id="results-body"></tbody>
+            </table>
+          </div>
+          <p id="results-hint" class="hint center"></p>
+          <div class="results-actions">
+            <button id="btn-rematch" class="btn btn-primary btn-xl"><span>Rematch</span><i>&#9654;</i></button>
+            <button id="btn-to-lobby" class="btn">Return to Lobby</button>
+            <button id="btn-to-menu" class="btn btn-ghost">Main Menu</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- RACE HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-top">
+        <div class="hud-cell"><small>POS</small><b id="hud-pos">1</b><span id="hud-of">/1</span></div>
+        <div class="hud-cell"><small>LAP</small><b id="hud-lap">1</b><span id="hud-laps">/3</span></div>
+        <div class="hud-cell wide"><small>TIME</small><b id="hud-time">0:00.000</b></div>
+        <div class="hud-cell wide optional"><small>LAST LAP</small><b id="hud-last">--</b></div>
+      </div>
+      <div class="hud-tools">
+        <button id="hud-mute" title="Mute">&#128266;</button>
+        <button id="hud-quit" title="Leave race">&#10005;</button>
+        <span id="hud-status"></span>
+      </div>
+      <div class="hud-board">
+        <div class="board-title">LIVE ORDER</div>
+        <ol id="board"></ol>
+      </div>
+      <div class="hud-map"><canvas id="minimap" width="200" height="150"></canvas></div>
+      <div class="hud-dash">
+        <div class="pedals">
+          <div class="pedal brake"><i id="bar-brake"></i></div>
+          <div class="pedal throttle"><i id="bar-throttle"></i></div>
+        </div>
+        <div class="speedo">
+          <svg viewBox="0 0 200 120" aria-hidden="true">
+            <path class="arc-bg" d="M20 110 A80 80 0 0 1 180 110" />
+            <path id="speed-arc" class="arc-fg" d="M20 110 A80 80 0 0 1 180 110" />
+          </svg>
+          <b id="hud-speed">0</b>
+          <small>KM/H</small>
+        </div>
+        <div class="boost">
+          <small>BOOST</small>
+          <div class="boost-bar"><i id="bar-boost"></i></div>
+        </div>
+      </div>
+      <div id="lights" class="lights hidden"><i></i><i></i><i></i><b id="lights-text"></b></div>
+      <div id="race-banner" class="race-banner hidden"></div>
+      <div id="touch" class="touch hidden">
+        <div class="touch-left">
+          <button class="tbtn" data-ctl="left">&#9664;</button>
+          <button class="tbtn" data-ctl="right">&#9654;</button>
+        </div>
+        <div class="touch-right">
+          <button class="tbtn small boost" data-ctl="boost">BOOST</button>
+          <button class="tbtn small" data-ctl="handbrake">HB</button>
+          <button class="tbtn brake" data-ctl="down">BRAKE</button>
+          <button class="tbtn gas" data-ctl="up">GAS</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-box">
+        <h3 id="modal-title"></h3>
+        <div id="modal-body"></div>
+        <div id="modal-actions" class="modal-actions"></div>
+      </div>
+    </div>
+    <div id="toasts" aria-live="polite"></div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
