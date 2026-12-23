@@ -1,5 +1,6 @@
 import { PHYS } from '../utils/Constants.js';
 import { clamp, smoothstep } from '../utils/Helpers.js';
+import { saveSettings } from '../utils/Storage.js';
 import { Camera } from './Camera.js';
 import { Effects } from './Effects.js';
 import { Renderer } from './Renderer.js';
@@ -9,7 +10,11 @@ export class GameEngine {
   constructor(canvas, app) {
     this.app = app;
     this.track = app.track;
+    this.canvas = canvas;
+    this.canvas3d = document.getElementById('game3d');
     this.renderer = new Renderer(canvas, this.track);
+    this.renderer3d = null; // created the first time a 3D camera is chosen
+    this.showing3d = false;
     this.camera = new Camera();
     this.effects = new Effects();
     this.mode = 'attract'; // attract (menu background) | race
@@ -21,12 +26,18 @@ export class GameEngine {
     this.view = { camera: this.camera, cars: [], effects: this.effects, lights: null, time: 0, speedFx: { amount: 0, angle: 0, boost: false } };
 
     this.applySettings();
-    window.addEventListener('resize', () => this.renderer.resize());
-    window.addEventListener('orientationchange', () => setTimeout(() => this.renderer.resize(), 200));
+    const resize = () => {
+      this.renderer.resize();
+      this.renderer3d?.resize();
+    };
+    window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+    if (app.settings.camera !== 'top') this.setCameraMode(app.settings.camera);
 
     app.race.on('start', () => {
       this.effects.clear();
       this.camera._init = false;
+      this.renderer3d?.resetCamera();
       this.wasBoosting = false;
     });
     app.race.on('impact', (strength) => {
@@ -41,7 +52,34 @@ export class GameEngine {
   applySettings() {
     const q = this.app.settings.quality;
     this.renderer.setQuality(q);
+    this.renderer3d?.setQuality(q);
     this.effects.setQuality(q);
+  }
+
+  /**
+   * 'top' is the 2D view; 'chase' and 'cockpit' use the 3D renderer, which is only
+   * downloaded when first needed. Returns false if 3D is not available on this device.
+   */
+  async setCameraMode(mode) {
+    const s = this.app.settings;
+    if (mode !== 'top' && !this.renderer3d) {
+      try {
+        const { Renderer3D } = await import('./Renderer3D.js');
+        if (!this.renderer3d) {
+          this.renderer3d = new Renderer3D(this.canvas3d, this.track);
+          this.renderer3d.setQuality(s.quality);
+        }
+      } catch (err) {
+        console.warn('3D view unavailable', err);
+        s.camera = 'top';
+        saveSettings(s);
+        return false;
+      }
+    }
+    s.camera = mode;
+    saveSettings(s);
+    this.renderer3d?.resetCamera();
+    return true;
   }
 
   start() {
@@ -119,7 +157,15 @@ export class GameEngine {
 
     this.effects.update(dt);
     view.time = this.time;
-    renderer.render(view);
+    const mode = app.settings.camera;
+    const use3d = this.mode === 'race' && mode !== 'top' && !!this.renderer3d && !!race.me;
+    if (use3d !== this.showing3d) {
+      this.showing3d = use3d;
+      this.canvas3d.classList.toggle('hidden', !use3d);
+      this.canvas.classList.toggle('hidden', use3d);
+    }
+    if (use3d) this.renderer3d.render(view, { mode, dt, focus: race.me.car });
+    else renderer.render(view);
     if (this.onFrame) this.onFrame(dt);
   }
 }

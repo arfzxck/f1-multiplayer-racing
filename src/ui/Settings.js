@@ -54,6 +54,24 @@ export function initSettings(app) {
   };
   renderQuality();
 
+  const camRoot = $('#set-camera');
+  const CAMERAS = [
+    ['top', 'Top-down'],
+    ['chase', 'Chase'],
+    ['cockpit', 'Cockpit'],
+  ];
+  const renderCamera = () => {
+    camRoot.innerHTML = '';
+    for (const [id, label] of CAMERAS) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.className = s.camera === id ? 'sel' : '';
+      b.addEventListener('click', () => app.setCamera(id));
+      camRoot.appendChild(b);
+    }
+  };
+  renderCamera();
+
   const fs = $('#set-fullscreen');
   const canFs = !!document.documentElement.requestFullscreen;
   fs.disabled = !canFs;
@@ -74,4 +92,6 @@ export function initSettings(app) {
     syncFs();
   });
   document.addEventListener('fullscreenchange', syncFs);
+
+  return { renderCamera };
 }

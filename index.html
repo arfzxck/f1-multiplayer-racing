@@ -13,6 +13,7 @@
   </head>
   <body>
     <canvas id="game" aria-label="Race view"></canvas>
+    <canvas id="game3d" class="hidden" aria-label="Race view (3D)"></canvas>
     <div id="dim"></div>
 
     <div id="app">
@@ -153,12 +154,13 @@
               <li><b>D / &#8594;</b><span>Turn right</span></li>
               <li><b>SPACE</b><span>Handbrake</span></li>
               <li><b>SHIFT</b><span>Boost</span></li>
+              <li><b>C</b><span>Change camera</span></li>
             </ul>
             <div class="tips">
               <h3>Race rules</h3>
               <p>Up to 6 drivers, one circuit, 3 laps by default. First across the line after the final lap wins. Once the winner finishes, everyone else has 30 seconds to complete the race.</p>
               <h3>Driving tips</h3>
-              <p>Brake before the corner, not in it. Grass is slow and the barriers cost speed. Boost drains while held and needs a moment to recharge, so save it for the straights. Laps only count if you drive the whole circuit in the right direction.</p>
+              <p>Brake before the corner, not in it. Grass is slow and the barriers cost speed. Boost drains while held and needs a moment to recharge, so save it for the straights. Press C to switch between the top-down, chase and cockpit cameras. Laps only count if you drive the whole circuit in the right direction.</p>
               <h3>On a phone or tablet</h3>
               <p>Steer with the arrows on the left; throttle, brake and boost are on the right. Landscape works best.</p>
             </div>
@@ -178,6 +180,7 @@
             <label class="set-row"><span>Music volume</span><input id="set-music" type="range" min="0" max="100" /><output></output></label>
             <label class="set-row"><span>Sound effects</span><input id="set-sfx" type="checkbox" class="toggle" /><output></output></label>
             <div class="set-row"><span>Graphics quality</span><div id="set-quality" class="segmented"></div></div>
+            <div class="set-row"><span>Camera view</span><div id="set-camera" class="segmented"></div></div>
             <label class="set-row"><span>Steering sensitivity</span><input id="set-sens" type="range" min="50" max="160" /><output></output></label>
             <label class="set-row"><span>Fullscreen</span><input id="set-fullscreen" type="checkbox" class="toggle" /><output></output></label>
             <p class="hint">Settings are saved in this browser.</p>
@@ -219,6 +222,7 @@
       </div>
       <div class="hud-tools">
         <button id="hud-mute" title="Mute">&#128266;</button>
+        <button id="hud-cam" title="Change camera (C)">&#127909;</button>
         <button id="hud-quit" title="Leave race">&#10005;</button>
         <span id="hud-status"></span>
       </div>

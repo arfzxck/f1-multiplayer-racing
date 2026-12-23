@@ -1,0 +1,643 @@
+import * as THREE from 'three';
+import { PHYS, colorById } from '../utils/Constants.js';
+import { clamp, wrapAngle } from '../utils/Helpers.js';
+
+// 3D view of the same race. The simulation is 2D: a point (x, y) on the circuit map
+// becomes (x, height, y) here, so nothing about physics or networking changes.
+
+const SKY = 0x8ec5f2;
+const MAX_POINTS = 280;
+const MAX_SKIDS = 1400;
+
+const canvasTexture = (w, h, draw, repeat = false) => {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  return t;
+};
+
+/** Flat material for ground layers. `layer` keeps stacked layers from flickering. */
+const flat = (opts, layer = 0) =>
+  new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, polygonOffset: layer > 0, polygonOffsetFactor: -layer, polygonOffsetUnits: -layer * 2, ...opts });
+
+export class Renderer3D {
+  constructor(canvas, track) {
+    this.canvas = canvas;
+    this.track = track;
+    this.quality = 'high';
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(SKY);
+    this.scene.fog = new THREE.Fog(0xb5d8f4, 1400, 5600);
+    this.camera = new THREE.PerspectiveCamera(64, 1, 3, 9000);
+    this.cars = new Map();
+    this.camAngle = null;
+    this.skidVersion = -1;
+
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x47603f, 1.25));
+    const sun = new THREE.DirectionalLight(0xfff4e0, 1.5);
+    sun.position.set(400, 900, 250);
+    this.scene.add(sun);
+
+    this._buildGround();
+    this._buildTrack();
+    this._buildScenery();
+    this._buildGantry();
+    this._buildEffects();
+    this.resize();
+  }
+
+  setQuality(q) {
+    this.quality = q;
+    this.points.visible = q !== 'low';
+    this.skidMesh.visible = q !== 'low';
+    this.resize();
+  }
+
+  resize() {
+    const cap = this.quality === 'high' ? 2 : this.quality === 'medium' ? 1.5 : 1;
+    this.vw = window.innerWidth;
+    this.vh = window.innerHeight;
+    this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+    this.gl.setSize(this.vw, this.vh, false);
+    this.camera.aspect = this.vw / this.vh;
+    this.camera.updateProjectionMatrix();
+  }
+
+  resetCamera() {
+    this.camAngle = null;
+  }
+
+  // --- static world --------------------------------------------------------
+
+  _buildGround() {
+    const tex = canvasTexture(256, 256, (g) => {
+      g.fillStyle = '#226a2d';
+      g.fillRect(0, 0, 256, 256);
+      g.fillStyle = 'rgba(255,255,255,0.045)';
+      g.fillRect(0, 0, 128, 256);
+      g.fillStyle = 'rgba(0,0,0,0.06)';
+      for (let i = 0; i < 160; i++) g.fillRect((i * 67) % 256, (i * 131) % 256, 3, 3);
+    }, true);
+    tex.repeat.set(60, 60);
+    const b = this.track.bounds;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000), new THREE.MeshBasicMaterial({ map: tex }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set((b.minX + b.maxX) / 2, 0, (b.minY + b.maxY) / 2);
+    this.scene.add(ground);
+  }
+
+  /**
+   * A strip following the centreline between two lateral offsets (positive = right of
+   * travel). colorAt(i) gives the colour of segment i, so kerbs and walls can be striped.
+   */
+  _ribbon(from, to, o1, y1, o2, y2, colorAt) {
+    const t = this.track;
+    const n = t.n;
+    const count = to - from;
+    const pos = new Float32Array(count * 18);
+    const col = new Float32Array(count * 18);
+    const c = new THREE.Color();
+    const pt = (k, o, y, arr, at) => {
+      const i = ((k % n) + n) % n;
+      arr[at] = t.px[i] - t.ty[i] * o;
+      arr[at + 1] = y;
+      arr[at + 2] = t.py[i] + t.tx[i] * o;
+    };
+    for (let s = 0; s < count; s++) {
+      const k = from + s;
+      const a = s * 18;
+      pt(k, o1, y1, pos, a);
+      pt(k, o2, y2, pos, a + 3);
+      pt(k + 1, o1, y1, pos, a + 6);
+      pt(k + 1, o1, y1, pos, a + 9);
+      pt(k, o2, y2, pos, a + 12);
+      pt(k + 1, o2, y2, pos, a + 15);
+      c.set(colorAt(k));
+      for (let v = 0; v < 6; v++) c.toArray(col, a + v * 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return g;
+  }
+
+  _buildTrack() {
+    const t = this.track;
+    const n = t.n;
+    const add = (geo, layer) => {
+      const m = new THREE.Mesh(geo, flat({ vertexColors: true }, layer));
+      m.frustumCulled = false;
+      this.scene.add(m);
+      return m;
+    };
+    // Run-off grass, edge lines, asphalt, rubbered racing line
+    add(this._ribbon(0, n, -t.limit, 0.2, t.limit, 0.2, () => 0x2f8a3d), 1);
+    add(this._ribbon(0, n, -t.half - 4, 0.4, t.half + 4, 0.4, () => 0xf0f2f5), 2);
+    add(this._ribbon(0, n, -t.half, 0.6, t.half, 0.6, (k) => (k % 2 ? 0x2b2d34 : 0x292b32)), 4);
+    add(this._ribbon(0, n, -32, 0.7, 32, 0.7, () => 0x24262c), 5);
+    // Kerbs on both sides of every corner
+    for (const r of t.cornerRanges) {
+      const stripe = (k) => (Math.floor(k / 3) % 2 ? 0xd5152f : 0xf4f4f4);
+      add(this._ribbon(r.start - 5, r.end + 5, t.half, 0.9, t.half + 16, 1.6, stripe), 3);
+      add(this._ribbon(r.start - 5, r.end + 5, -t.half, 0.9, -t.half - 16, 1.6, stripe), 3);
+    }
+    // Barriers: striped walls on both sides
+    const wall = (k) => (Math.floor(k / 5) % 2 ? 0xc8102e : 0xe6e9ee);
+    const cap = () => 0x9aa1ad;
+    for (const side of [-1, 1]) {
+      const o = side * t.limit;
+      add(this._ribbon(0, n, o, 0, o, 18, wall), 0);
+      add(this._ribbon(0, n, o, 18, o + side * 7, 18, cap), 0);
+      add(this._ribbon(0, n, o + side * 7, 18, o + side * 7, 0, cap), 0);
+    }
+
+    // Start / finish line
+    const start = t.pointAt(0);
+    const angle = Math.atan2(start.ty, start.tx);
+    const checker = canvasTexture(32, 256, (g) => {
+      for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 2; x++) {
+          g.fillStyle = (x + y) % 2 ? '#101114' : '#f4f4f4';
+          g.fillRect(x * 16, y * 16, 16, 16);
+        }
+      }
+    });
+    this._decal(start.x, start.y, 20, 2 * t.half, angle, new THREE.MeshBasicMaterial({ map: checker }), 6);
+    // Grid boxes
+    const white = new THREE.MeshBasicMaterial({ color: 0xf0f2f5 });
+    for (let i = 0; i < 6; i++) {
+      const s = t.gridSlot(i);
+      const fx = Math.cos(s.angle);
+      const fy = Math.sin(s.angle);
+      this._decal(s.x + fx * 28, s.y + fy * 28, 2.5, 34, s.angle, white, 6);
+      for (const side of [-1, 1]) this._decal(s.x + fx * 22 - fy * 17 * side, s.y + fy * 22 + fx * 17 * side, 12, 2.5, s.angle, white, 6);
+    }
+    // Direction arrows
+    const arrowTex = canvasTexture(128, 64, (g) => {
+      g.fillStyle = '#ffffff';
+      for (let k = 0; k < 3; k++) {
+        const x = 20 + k * 36;
+        g.beginPath();
+        g.moveTo(x + 22, 32);
+        g.lineTo(x, 4);
+        g.lineTo(x - 12, 4);
+        g.lineTo(x + 10, 32);
+        g.lineTo(x - 12, 60);
+        g.lineTo(x, 60);
+        g.closePath();
+        g.fill();
+      }
+    });
+    const arrowMat = new THREE.MeshBasicMaterial({ map: arrowTex, transparent: true, opacity: 0.22, depthWrite: false });
+    for (const a of t.arrows) this._decal(a.x, a.y, 96, 48, a.angle, arrowMat, 6);
+  }
+
+  /** A flat rectangle painted on the road: `len` along the heading, `wid` across it. */
+  _decal(x, y, len, wid, angle, material, layer) {
+    const m = material.clone();
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = -layer;
+    m.polygonOffsetUnits = -layer * 2;
+    m.side = THREE.DoubleSide;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(len, wid), m);
+    // Lay the plane flat, then turn it to the heading.
+    mesh.rotation.set(-Math.PI / 2, -angle, 0, 'YXZ');
+    mesh.position.set(x, 0.95, y);
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  _label(text, width) {
+    const tex = canvasTexture(512, 96, (g) => {
+      g.fillStyle = '#15161a';
+      g.fillRect(0, 0, 512, 96);
+      g.fillStyle = '#c8102e';
+      g.fillRect(0, 0, 512, 8);
+      g.fillStyle = '#f1f3f6';
+      g.font = '700 58px "Titillium Web", Arial, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(text, 256, 54);
+    });
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }));
+    sprite.scale.set(width, (width * 96) / 512, 1);
+    return sprite;
+  }
+
+  _buildScenery() {
+    const t = this.track;
+    const crowd = canvasTexture(256, 64, (g) => {
+      g.fillStyle = '#4a4e59';
+      g.fillRect(0, 0, 256, 64);
+      const cols = ['#e3122b', '#f1f3f6', '#ffd21a', '#1f6dff', '#19c463', '#9a4dff', '#ff8a3d'];
+      let k = 0;
+      for (let y = 6; y < 60; y += 9) {
+        for (let x = 4; x < 252; x += 8) {
+          g.fillStyle = cols[(k * 7 + x * 3 + y * 5) % cols.length];
+          g.fillRect(x, y, 5, 5);
+          k++;
+        }
+      }
+    }, true);
+    const roof = new THREE.MeshLambertMaterial({ color: 0x1c1d22 });
+    for (const s of t.grandstands) {
+      const side = new THREE.MeshBasicMaterial({ map: crowd.clone() });
+      side.map.repeat.set(Math.max(1, Math.round(Math.max(s.w, s.h) / 260)), 1);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(s.w, 90, s.h), [side, side, roof, roof, side, side]);
+      box.position.set(s.x + s.w / 2, 45, s.y + s.h / 2);
+      this.scene.add(box);
+      const label = this._label(s.label, 300);
+      label.position.set(s.x + s.w / 2, 125, s.y + s.h / 2);
+      this.scene.add(label);
+    }
+    for (const b of t.buildings) {
+      const pit = b.kind === 'pit';
+      const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, pit ? 46 : 70, b.h), new THREE.MeshLambertMaterial({ color: pit ? 0xc9ced6 : 0xb7bcc6 }));
+      body.position.set(b.x + b.w / 2, pit ? 23 : 35, b.y + b.h / 2);
+      this.scene.add(body);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(b.w + 4, 6, b.h + 4), new THREE.MeshLambertMaterial({ color: 0xc8102e }));
+      band.position.set(b.x + b.w / 2, pit ? 44 : 68, b.y + b.h / 2);
+      this.scene.add(band);
+    }
+    // Lake
+    const l = t.lake;
+    const lake = new THREE.Mesh(new THREE.CircleGeometry(1, 48), flat({ color: 0x2a7fc4 }, 2));
+    lake.rotation.x = -Math.PI / 2;
+    lake.scale.set(l.rx, l.ry, 1);
+    lake.position.set(l.x, 0.3, l.y);
+    this.scene.add(lake);
+    // Trees: two instanced meshes (trunks and crowns)
+    const count = t.trees.length;
+    const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.2, 1, 6), new THREE.MeshLambertMaterial({ color: 0x5b3d24 }), count);
+    const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 2.3, 8), new THREE.MeshLambertMaterial({ color: 0xffffff }), count);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const c = new THREE.Color();
+    t.trees.forEach((tr, i) => {
+      const r = tr.r * 1.25;
+      m.compose(new THREE.Vector3(tr.x, r * 0.6, tr.y), q, new THREE.Vector3(r, r * 1.2, r));
+      trunks.setMatrixAt(i, m);
+      m.compose(new THREE.Vector3(tr.x, r * 2.2, tr.y), q, new THREE.Vector3(r, r, r));
+      crowns.setMatrixAt(i, m);
+      crowns.setColorAt(i, c.set(tr.tone > 0.5 ? 0x1f6a2b : 0x2a8238));
+    });
+    this.scene.add(trunks, crowns);
+  }
+
+  _buildGantry() {
+    const t = this.track;
+    const p = t.pointAt(0);
+    const g = new THREE.Group();
+    g.position.set(p.x, 0, p.y);
+    g.rotation.y = -Math.atan2(p.ty, p.tx);
+    const dark = new THREE.MeshLambertMaterial({ color: 0x1a1b20 });
+    const w = t.half + 30;
+    for (const z of [-w, w]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(8, 70, 8), dark);
+      post.position.set(0, 35, z);
+      g.add(post);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(10, 16, 2 * w + 8), dark);
+    beam.position.set(0, 68, 0);
+    g.add(beam);
+    const banner = this._label('KESTREL RING', 150);
+    banner.position.set(0, 88, 0);
+    g.add(banner);
+    // Lamps face the grid (the cars approach from behind the line).
+    this.lamps = [];
+    for (let i = 0; i < 3; i++) {
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(5, 16, 12), new THREE.MeshBasicMaterial({ color: 0x33181b }));
+      lamp.position.set(-6, 68, (i - 1) * 18);
+      g.add(lamp);
+      this.lamps.push(lamp);
+    }
+    this.scene.add(g);
+  }
+
+  // --- cars ----------------------------------------------------------------
+
+  _buildCar(car) {
+    const col = colorById(car.color);
+    const design = car.design;
+    const main = new THREE.MeshLambertMaterial({ color: col.hex });
+    const dark = new THREE.MeshLambertMaterial({ color: col.dark });
+    const carbon = new THREE.MeshLambertMaterial({ color: 0x17181c });
+    const accent = new THREE.MeshLambertMaterial({ color: car.color === 'white' ? 0xe3122b : 0xffffff });
+    const tyre = new THREE.MeshLambertMaterial({ color: 0x111216 });
+    const hubMat = new THREE.MeshLambertMaterial({ color: 0x8b919d });
+    const g = new THREE.Group();
+    const box = (w, h, d, x, y, z, mat) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      g.add(m);
+      return m;
+    };
+    box(40, 1.2, 13, -2, 2.4, 0, carbon); // floor
+    box(22, 4.4, 8, -4, 5, 0, main); // tub
+    box(20, 2.6, 3.6, 13, 4.2, 0, main); // nose
+    for (const z of [-6.2, 6.2]) box(14, 3.6, 4.6, -5, 4.4, z, main); // sidepods
+    box(15, 5, 4.2, -11, 6.8, 0, design === 'titan' ? carbon : main); // engine cover
+    box(4, 3, 3, -4, 9.2, 0, carbon); // airbox
+    box(7, 1.4, 4.4, 1.5, 7.3, 0, carbon); // cockpit
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(2.3, 12, 10), new THREE.MeshLambertMaterial({ color: car.color === 'yellow' ? 0xf4f4f4 : 0xffd21a }));
+    helmet.position.set(0, 8.7, 0);
+    g.add(helmet);
+    box(4.6, 0.8, 21.5, 20.6, 2.2, 0, design === 'titan' ? dark : main); // front wing
+    for (const z of [-10.6, 10.6]) box(5.2, 2.8, 0.8, 20.6, 3, z, carbon);
+    box(4.6, 1, 18, -21, 11.6, 0, main); // rear wing
+    box(3, 0.8, 16, -21, 8, 0, dark);
+    for (const z of [-9.3, 9.3]) box(6.2, 8.4, 0.9, -21, 8.4, z, dark);
+    if (design === 'arrow') {
+      box(20, 0.3, 1.2, 13, 5.6, 0, accent);
+      box(15, 0.3, 1.2, -11, 9.4, 0, accent);
+    } else if (design === 'viper') {
+      for (const z of [-6.2, 6.2]) box(12, 0.3, 2, -5, 6.3, z, accent);
+    } else {
+      box(2.2, 2.9, 3.9, 15, 4.3, 0, accent);
+    }
+
+    const wheel = (r, w, x, z, steer) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, r, z);
+      const geo = new THREE.CylinderGeometry(r, r, w, 18);
+      geo.rotateX(Math.PI / 2);
+      const m = new THREE.Mesh(geo, tyre);
+      pivot.add(m);
+      const hub = new THREE.Mesh(new THREE.BoxGeometry(r * 0.7, r * 0.22, w + 0.3), hubMat);
+      m.add(hub);
+      g.add(pivot);
+      return { pivot, m, r, steer };
+    };
+    const wheels = [wheel(5.6, 5.8, -12, -8.4, false), wheel(5.6, 5.8, -12, 8.4, false), wheel(5, 4.8, 13, -8.7, true), wheel(5, 4.8, 13, 8.7, true)];
+
+    const flameGeo = new THREE.ConeGeometry(2.4, 18, 10);
+    flameGeo.rotateZ(Math.PI / 2);
+    const flame = new THREE.Mesh(flameGeo, new THREE.MeshBasicMaterial({ color: 0x7fd0ff, transparent: true, opacity: 0.85, depthWrite: false }));
+    flame.position.set(-32, 5.5, 0);
+    g.add(flame);
+    const brake = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2, 5), new THREE.MeshBasicMaterial({ color: 0xff2a2a }));
+    brake.position.set(-23.6, 6, 0);
+    g.add(brake);
+
+    if (!this.shadowTex) {
+      this.shadowTex = canvasTexture(64, 64, (c) => {
+        const gr = c.createRadialGradient(32, 32, 4, 32, 32, 32);
+        gr.addColorStop(0, 'rgba(0,0,0,0.5)');
+        gr.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = gr;
+        c.fillRect(0, 0, 64, 64);
+      });
+    }
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(62, 34), new THREE.MeshBasicMaterial({ map: this.shadowTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -16 }));
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 1;
+    g.add(shadow);
+
+    // Name tag: constant size on screen
+    const tagTex = canvasTexture(256, 64, (c) => {
+      c.fillStyle = 'rgba(12,13,16,0.85)';
+      c.beginPath();
+      c.roundRect(0, 4, 256, 56, 12);
+      c.fill();
+      c.fillStyle = col.hex;
+      c.fillRect(14, 16, 14, 32);
+      c.fillStyle = '#ffffff';
+      c.font = '700 34px "Titillium Web", Arial, sans-serif';
+      c.textBaseline = 'middle';
+      c.fillText(car.name, 40, 34, 204);
+    });
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tagTex, sizeAttenuation: false, depthTest: false, transparent: true }));
+    tag.scale.set(0.13, 0.0325, 1);
+    tag.position.set(0, 26, 0);
+    tag.renderOrder = 10;
+    g.add(tag);
+
+    this.scene.add(g);
+    return { group: g, wheels, flame, brake, tag, helmet, spin: 0, key: `${car.color}|${car.design}|${car.name}`, faded: false };
+  }
+
+  _disposeCar(entry) {
+    this.scene.remove(entry.group);
+    entry.group.traverse((o) => {
+      o.geometry?.dispose();
+      if (o.material) {
+        for (const m of [].concat(o.material)) {
+          if (m.map && m.map !== this.shadowTex) m.map.dispose();
+          m.dispose();
+        }
+      }
+    });
+  }
+
+  _syncCars(items, dt, time, mode) {
+    const seen = new Set();
+    for (const item of items) {
+      const car = item.car;
+      seen.add(car.id);
+      let e = this.cars.get(car.id);
+      const key = `${car.color}|${car.design}|${car.name}`;
+      if (e && e.key !== key) {
+        this._disposeCar(e);
+        e = null;
+      }
+      if (!e) {
+        e = this._buildCar(car);
+        this.cars.set(car.id, e);
+      }
+      e.group.position.set(car.x, 0, car.y);
+      e.group.rotation.y = -car.angle;
+      e.spin += (car.vf * dt) / 5.3;
+      for (const w of e.wheels) {
+        w.m.rotation.z = -e.spin;
+        if (w.steer) w.pivot.rotation.y = -car.steer * 0.42;
+      }
+      e.flame.visible = car.boosting;
+      if (car.boosting) e.flame.scale.set(0.8 + Math.random() * 0.5, 0.9 + Math.sin(time * 50) * 0.15, 1);
+      e.brake.visible = car.braking;
+      e.tag.visible = !item.isMe;
+      // From the cockpit the driver's own helmet would fill the screen.
+      e.helmet.visible = !(item.isMe && mode === 'cockpit');
+      const faded = item.connected === false;
+      if (faded !== e.faded) {
+        e.faded = faded;
+        e.group.traverse((o) => {
+          if (o.isMesh && o.material.isMeshLambertMaterial) {
+            o.material.transparent = faded;
+            o.material.opacity = faded ? 0.35 : 1;
+          }
+        });
+      }
+    }
+    for (const [id, e] of this.cars) {
+      if (!seen.has(id)) {
+        this._disposeCar(e);
+        this.cars.delete(id);
+      }
+    }
+  }
+
+  // --- effects -------------------------------------------------------------
+
+  _buildEffects() {
+    // Smoke, dirt, sparks and boost flame particles as soft points.
+    const geo = new THREE.BufferGeometry();
+    this.pPos = new Float32Array(MAX_POINTS * 3);
+    this.pCol = new Float32Array(MAX_POINTS * 4);
+    this.pSize = new Float32Array(MAX_POINTS);
+    geo.setAttribute('position', new THREE.BufferAttribute(this.pPos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('pcolor', new THREE.BufferAttribute(this.pCol, 4).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('psize', new THREE.BufferAttribute(this.pSize, 1).setUsage(THREE.DynamicDrawUsage));
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { scale: { value: 600 } },
+      vertexShader: `
+        attribute vec4 pcolor; attribute float psize; uniform float scale; varying vec4 vColor;
+        void main() {
+          vColor = pcolor;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = psize * scale / -mv.z;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        varying vec4 vColor;
+        void main() {
+          float d = length(gl_PointCoord - 0.5) * 2.0;
+          if (d > 1.0) discard;
+          gl_FragColor = vec4(vColor.rgb, vColor.a * (1.0 - d * d));
+        }`,
+    });
+    this.points = new THREE.Points(geo, mat);
+    this.points.frustumCulled = false;
+    this.scene.add(this.points);
+
+    // Skid marks as thin quads on the road.
+    const sg = new THREE.BufferGeometry();
+    this.sPos = new Float32Array(MAX_SKIDS * 18);
+    sg.setAttribute('position', new THREE.BufferAttribute(this.sPos, 3).setUsage(THREE.DynamicDrawUsage));
+    sg.setDrawRange(0, 0);
+    this.skidMesh = new THREE.Mesh(sg, flat({ color: 0x0a0a0c, transparent: true, opacity: 0.4, depthWrite: false }, 7));
+    this.skidMesh.frustumCulled = false;
+    this.scene.add(this.skidMesh);
+  }
+
+  _syncEffects(fx) {
+    if (!fx || this.quality === 'low') return;
+    const ps = fx.particles;
+    const n = Math.min(ps.length, MAX_POINTS);
+    for (let i = 0; i < n; i++) {
+      const p = ps[i];
+      const u = p.life / p.max;
+      this.pPos[i * 3] = p.x;
+      this.pPos[i * 3 + 1] = p.kind === 'smoke' ? 4 + (1 - u) * 10 : p.kind === 'flame' ? 5.5 : 3 + (1 - u) * 4;
+      this.pPos[i * 3 + 2] = p.y;
+      const c = i * 4;
+      if (p.kind === 'smoke') {
+        this.pCol[c] = this.pCol[c + 1] = this.pCol[c + 2] = 0.9;
+        this.pCol[c + 3] = 0.28 * u;
+      } else if (p.kind === 'dirt') {
+        this.pCol[c] = 0.3;
+        this.pCol[c + 1] = 0.42;
+        this.pCol[c + 2] = 0.2;
+        this.pCol[c + 3] = 0.85 * u;
+      } else if (p.kind === 'flame') {
+        this.pCol[c] = 0.4 + 0.6 * u;
+        this.pCol[c + 1] = 0.8;
+        this.pCol[c + 2] = 1;
+        this.pCol[c + 3] = 0.8 * u;
+      } else {
+        this.pCol[c] = 1;
+        this.pCol[c + 1] = 0.8;
+        this.pCol[c + 2] = 0.35;
+        this.pCol[c + 3] = u;
+      }
+      this.pSize[i] = p.size * 1.5;
+    }
+    const g = this.points.geometry;
+    g.setDrawRange(0, n);
+    g.attributes.position.needsUpdate = true;
+    g.attributes.pcolor.needsUpdate = true;
+    g.attributes.psize.needsUpdate = true;
+    this.points.material.uniforms.scale.value = this.vh * this.gl.getPixelRatio() * 0.9;
+
+    if (fx.skidVersion !== this.skidVersion) {
+      this.skidVersion = fx.skidVersion;
+      const a = fx.skids;
+      const count = Math.min(fx.skidCount, MAX_SKIDS);
+      const out = this.sPos;
+      const hw = 1.9;
+      for (let k = 0; k < count; k++) {
+        const i = k * 4;
+        const x1 = a[i];
+        const y1 = a[i + 1];
+        const x2 = a[i + 2];
+        const y2 = a[i + 3];
+        const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+        const nx = (-(y2 - y1) / len) * hw;
+        const ny = ((x2 - x1) / len) * hw;
+        const o = k * 18;
+        const v = (at, x, y) => {
+          out[o + at] = x;
+          out[o + at + 1] = 1.05;
+          out[o + at + 2] = y;
+        };
+        v(0, x1 - nx, y1 - ny);
+        v(3, x1 + nx, y1 + ny);
+        v(6, x2 - nx, y2 - ny);
+        v(9, x2 - nx, y2 - ny);
+        v(12, x1 + nx, y1 + ny);
+        v(15, x2 + nx, y2 + ny);
+      }
+      this.skidMesh.geometry.setDrawRange(0, count * 6);
+      this.skidMesh.geometry.attributes.position.needsUpdate = true;
+    }
+  }
+
+  // --- frame ---------------------------------------------------------------
+
+  /**
+   * @param {object} v same view object the 2D renderer takes
+   * @param {object} o { mode: 'chase' | 'cockpit', dt, focus: Car }
+   */
+  render(v, o) {
+    const dt = o.dt || 0.016;
+    this._syncCars(v.cars, dt, v.time, o.mode);
+    this._syncEffects(v.effects);
+
+    const red = v.lights ? v.lights.red : 0;
+    const green = v.lights ? v.lights.green : false;
+    this.lamps.forEach((lamp, i) => lamp.material.color.set(green ? 0x27e36a : i < red ? 0xff2038 : 0x33181b));
+
+    const car = o.focus;
+    if (car) {
+      // The camera heading trails the car a little, so slides and corners read clearly.
+      if (this.camAngle === null) this.camAngle = car.angle;
+      this.camAngle = wrapAngle(this.camAngle + wrapAngle(car.angle - this.camAngle) * (1 - Math.exp(-(o.mode === 'cockpit' ? 22 : 6.5) * dt)));
+      const speedN = clamp(car.speed / PHYS.VTOP_BOOST, 0, 1);
+      const fx = Math.cos(this.camAngle);
+      const fy = Math.sin(this.camAngle);
+      const cam = this.camera;
+      const shake = v.camera ? v.camera.shake * 0.25 : 0;
+      const jx = (Math.random() - 0.5) * shake;
+      const jy = (Math.random() - 0.5) * shake;
+      if (o.mode === 'cockpit') {
+        cam.position.set(car.x + fx * 4 + jx, 13.5 + jy, car.y + fy * 4);
+        cam.lookAt(car.x + fx * 120, 4, car.y + fy * 120);
+        cam.fov = 66 + speedN * 14;
+      } else {
+        const dist = 74 + speedN * 26;
+        cam.position.set(car.x - fx * dist + jx, 30 + speedN * 6 + jy, car.y - fy * dist);
+        cam.lookAt(car.x + fx * 70, 8, car.y + fy * 70);
+        cam.fov = 60 + speedN * 16 + (car.boosting ? 5 : 0);
+      }
+      cam.updateProjectionMatrix();
+    }
+    this.gl.render(this.scene, this.camera);
+  }
+}

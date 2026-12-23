@@ -96,7 +96,7 @@ const menu = initMenu(app);
 const lobby = initLobby(app);
 const hud = initHUD(app);
 const results = initResults(app);
-initSettings(app);
+const settingsUi = initSettings(app);
 app.engine.onFrame = (dt) => {
   if (currentScreen() === 'game') hud.update(dt);
 };
@@ -287,6 +287,25 @@ race.on('end', (table) => {
     const mine = table.find((r) => r.isMe);
     if (mine && mine.pos === 1 && mine.finished) app.audio.play('victory');
   }, 2200);
+});
+
+// ---------------------------------------------------------------------------
+// Camera
+// ---------------------------------------------------------------------------
+const CAMERA_NAMES = { top: 'Top-down camera', chase: 'Chase camera', cockpit: 'Cockpit camera' };
+app.setCamera = async (mode) => {
+  const ok = await app.engine.setCameraMode(mode);
+  if (!ok) toast('The 3D camera is not available on this device. Staying top-down.');
+  else toast(CAMERA_NAMES[mode], 'good');
+  settingsUi.renderCamera();
+};
+const nextCamera = () => {
+  const order = ['top', 'chase', 'cockpit'];
+  app.setCamera(order[(order.indexOf(app.settings.camera) + 1) % order.length]);
+};
+$('#hud-cam').addEventListener('click', nextCamera);
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyC' && !e.repeat && currentScreen() === 'game') nextCamera();
 });
 
 // ---------------------------------------------------------------------------

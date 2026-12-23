@@ -9,6 +9,7 @@ export class Effects {
     this.skids = new Float32Array(MAX_SKIDS * 4);
     this.skidCount = 0;
     this.skidHead = 0;
+    this.skidVersion = 0; // bumped whenever the skid list changes
     this.limit = 260;
     this.enabled = true;
   }
@@ -23,6 +24,7 @@ export class Effects {
     this.particles.length = 0;
     this.skidCount = 0;
     this.skidHead = 0;
+    this.skidVersion++;
   }
 
   spawn(kind, x, y, vx, vy, size, life) {
@@ -38,6 +40,7 @@ export class Effects {
     this.skids[i + 3] = y2;
     this.skidHead = (this.skidHead + 1) % MAX_SKIDS;
     if (this.skidCount < MAX_SKIDS) this.skidCount++;
+    this.skidVersion++;
   }
 
   /** Emit effects for one car for this frame. */

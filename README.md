@@ -18,7 +18,14 @@ A top-down arcade racing game for the browser. Up to 6 players race each other i
 | Steer | A / D or Left / Right | Arrow buttons |
 | Handbrake | Space | HB |
 | Boost | Shift | BOOST |
+| Change camera (top-down, chase, cockpit) | C | Camera button |
 | Leave the race | Esc | X button |
+
+## Camera views
+
+The race can be watched from three cameras: **top-down** (the default), **chase** (behind the car, 3D) and **cockpit** (3D). Press **C** or the camera button during a race, or choose one in Settings. The choice is saved in the browser.
+
+The 3D cameras only change how the race is drawn. Physics, lap counting and multiplayer are identical in all three, so players using different cameras race each other normally. The 3D code is downloaded only when a 3D camera is first selected; on devices without WebGL the game stays top-down.
 
 ## What you need to do once: connect Supabase
 
@@ -108,7 +115,8 @@ src/
   main.js                 app wiring: screens, rooms, race events
   supabase.config.js      your Supabase URL and public key
   game/                   Track, Car, Physics, Collision, LapManager, Camera,
-                          Renderer, Effects, Input, CarSprites, GameEngine
+                          Renderer (top-down), Renderer3D (chase and cockpit),
+                          Effects, Input, CarSprites, GameEngine
   multiplayer/            SupabaseClient, RoomManager, PlayerManager,
                           NetworkSync, RaceManager, LocalTransport
   ui/                     MainMenu, Lobby, HUD, Leaderboard, Results, Settings
