@@ -357,7 +357,7 @@ export class RaceManager extends Emitter {
     let target = PIT.SPEED;
     if (st.phase === 'in') {
       if (ds < p.after && tr.pitAt(ds, this._pitQ || (this._pitQ = {})).split && !tr.onPitLane(car.near)) {
-        // Missed the entry and ended up on the track side of the pit wall: give the car
+        // Still on the track side where the pit wall starts: give the car
         // back and try again next lap. A forced stop that was missed is still owed.
         if (this.mustPit) st.owed = true;
         st.phase = 'none';

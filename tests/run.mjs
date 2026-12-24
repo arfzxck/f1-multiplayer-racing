@@ -588,7 +588,16 @@ for (const def of TRACKS) {
     for (const ds of [-p.before, p.after]) assert.ok(Math.abs(t.pitOffset(ds)) < t.half, 'joins the asphalt');
     // Behind the wall: a car cannot cross between track and pit road.
     const mid = (p.wallIn + p.lane - p.w) / 2;
-    for (let ds = -p.before + p.turn + 20; ds <= p.after - p.turn - 20; ds += 40) {
+    // Ahead of the pit wall the pit road is open to the track: a late car can still get across.
+    for (let ds = -p.before + p.turn + 10; ds < p.wallDs; ds += 10) {
+      for (let lat = t.half - 20; lat <= p.outer - R; lat += 4) {
+        put(ds, p.side * lat);
+        assert.equal(t.fit(near, R), near.dist, `open between track and pit road at ${ds}, ${lat}`);
+        assert.ok(lat < t.half - 2 || t.onPitLane(near, true), 'on tarmac');
+      }
+    }
+    assert.ok(p.wallDs < p.boxDs - 60 && p.wallDs > -p.before + p.turn + 80, 'the wall starts between the entry and the box');
+    for (let ds = p.wallDs + p.nose + 10; ds <= p.after - p.turn - 20; ds += 40) {
       const q = t.pitAt(ds);
       assert.ok(q.split && p.lane - p.w - p.wallIn >= 8, 'pit wall has thickness');
       put(ds, p.side * mid);
@@ -623,7 +632,7 @@ for (const def of TRACKS) {
       [p.side * p.lane, -p.side * 0.5, (c) => c.near.dist >= p.lane - p.w + PHYS.CAR_RADIUS - 0.01], // from the pit road into the pit wall
       [p.side * p.lane, p.side * 0.5, (c) => c.near.dist <= p.outer - PHYS.CAR_RADIUS + 0.01], // into the outer wall
     ]) {
-      const q = t.pointAt(t.length + p.boxDs - 150);
+      const q = t.pointAt(t.length + p.boxDs - 10);
       const car = new Car('w', 'W', 'red', 'arrow');
       car.place({ x: q.x - q.ty * lat0, y: q.y + q.tx * lat0, angle: Math.atan2(q.ty, q.tx) });
       t.nearest(car.x, car.y, q.idx, car.near);
@@ -752,8 +761,8 @@ await test('a car that misses the pit entry is given back to the driver and pits
     now += TICK;
     race.input = botInput(me.car, t, 1);
     const ds = t.lineDs(me.car.near.s);
-    // Lap 1: the car is already past the entry on the far side of the track when the stop starts.
-    if (!forced && me.tracker.crossings === 1 && ds > -p.before + 200 && ds < 0) {
+    // Lap 1: the car is already past the start of the pit wall, on the track, when the stop starts.
+    if (!forced && me.tracker.crossings === 1 && ds > p.wallDs + 5 && ds < 0) {
       forced = true;
       race.pit.phase = 'in';
     }
@@ -839,6 +848,37 @@ for (const def of TRACKS) {
     }
   });
 }
+await test('a car still in the middle of the track past the start of the entry is steered across the open apron to the pit box', () => {
+  for (const def of TRACKS) {
+    const t = new Track(def.id);
+    const race = new RaceManager(t);
+    let now = 6_500_000;
+    race.clock = () => now;
+    race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 3, def.id, 'hard');
+    for (let i = 0; i < 400; i++) {
+      now += TICK;
+      race.update();
+    }
+    const p = t.pit;
+    const me = race.me;
+    me.tracker.crossings = 1;
+    const q = t.pointAt(t.length - p.before + p.turn - 120);
+    me.car.x = q.x;
+    me.car.y = q.y;
+    me.car.angle = Math.atan2(q.ty, q.tx);
+    me.car.vx = q.tx * 200;
+    me.car.vy = q.ty * 200;
+    me.car.hint = q.idx;
+    t.nearest(me.car.x, me.car.y, q.idx, me.car.near);
+    race.pit.phase = 'in';
+    for (let i = 0; i < 60 * 12 && race.pit.phase === 'in'; i++) {
+      now += TICK;
+      race.update();
+    }
+    assert.equal(race.pit.phase, 'stopped', `${def.name}: reached the box`);
+    assert.ok(t.onPitLane(me.car.near), 'standing on the pit road');
+  }
+});
 await test('a hard race is at least two laps', () => {
   const t = new Track('suzuka');
   const race = new RaceManager(t);

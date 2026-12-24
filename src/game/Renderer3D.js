@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PHYS, colorById, livery } from '../utils/Constants.js';
+import { PHYS, TRACK, colorById, livery } from '../utils/Constants.js';
 import { clamp, wrapAngle } from '../utils/Helpers.js';
 
 // The game's renderer. The simulation is 2D: a point (x, y) on the circuit map
@@ -192,6 +192,9 @@ export class Renderer3D {
       const at = (i) => t.pitAt(t.lineDs(t.cum[i]), q);
       const edge = (k) => (i) => p.side * (at(i).c + k);
       add(this._ribbon(p.fromIdx, p.toIdx, edge(-p.w), 0.5, edge(p.w), 0.5, () => 0x3a3d46), 3);
+      // Open apron between the track and the pit road, up to where the pit wall starts
+      const apronTo = p.fromIdx + Math.round((p.wallDs + p.nose + p.before) / TRACK.SAMPLE_STEP);
+      add(this._ribbon(p.fromIdx, apronTo, p.side * (t.half + 4), 0.5, (i) => p.side * Math.max(t.half + 4, at(i).c - p.w), 0.5, () => 0x3a3d46), 3);
       // The pit wall, and a white line along each side of the road behind it
       let a = -1;
       let b = -1;
@@ -201,8 +204,8 @@ export class Renderer3D {
         b = k;
       }
       if (a >= 0) {
-        const trackFace = (i) => p.side * at(i).wall;
-        const laneFace = (i) => p.side * Math.max(at(i).wall, q.c - p.w);
+        const trackFace = (i) => p.side * (at(i).split ? q.lo : q.wall);
+        const laneFace = (i) => p.side * (at(i).split ? q.hi : q.wall);
         const stripe = (k) => (Math.floor(k / 6) % 2 ? 0x1c4fa0 : 0xe6e9ee);
         add(this._ribbon(a - 1, b + 1, trackFace, 0, trackFace, 15, stripe), 0);
         add(this._ribbon(a - 1, b + 1, laneFace, 0, laneFace, 15, stripe), 0);

@@ -334,6 +334,8 @@ export class Track {
       outer: lane + w,
       turn: 320, // length of the entry and exit roads
       boxDs: -p.before + 520, // where the car stops, relative to the line
+      wallDs: -p.before + 520 - 90, // the pit wall starts here, shortly before the box: up to it the pit road is open to the track
+      nose: 60, // length over which the pit wall grows to its full thickness
       slowDs: -p.before + 230, // speed limit from here ...
       fastDs: p.after - 330, // ... to here
       fromIdx,
@@ -349,8 +351,9 @@ export class Track {
 
   /**
    * Pit side of the road at lineDs distance ds: `wall` is the barrier beside the track,
-   * `c` the centre of the pit road, `outer` the outermost barrier. `split` is true where
-   * the pit wall stands between the track and the pit road.
+   * `c` the centre of the pit road, `outer` the outermost barrier. `sep` is true where the
+   * pit road runs clear of the track, `split` where the pit wall stands between them,
+   * with its two faces at `lo` (track side) and `hi` (pit side).
    */
   pitAt(ds, out = {}) {
     const p = this.pit;
@@ -360,7 +363,14 @@ export class Track {
     // The track's own barrier closes in to become the pit wall while the pit road opens out.
     out.wall = this.limit + (p.wallIn - this.limit) * sm(u);
     out.c = p.from + (p.lane - p.from) * sm(u);
-    out.split = out.lane && out.c - p.w > out.wall;
+    out.sep = out.lane && out.c - p.w > out.wall;
+    out.split = out.sep && ds >= p.wallDs;
+    if (out.split) {
+      const k = clamp((ds - p.wallDs) / p.nose, 0.05, 1);
+      const mid = (out.wall + out.c - p.w) / 2;
+      out.lo = mid - (mid - out.wall) * k;
+      out.hi = mid + (out.c - p.w - mid) * k;
+    }
     out.outer = out.lane ? Math.max(out.wall, out.c + p.w) : out.wall;
     return out;
   }
@@ -387,23 +397,27 @@ export class Track {
     const q = this._pitNear(near);
     if (!q) return Math.min(a, this.limit - r);
     if (!q.split) return Math.min(a, q.outer - r);
-    if (a <= q.wall - r) return a;
-    const lo = q.c - this.pit.w + r;
+    if (a <= q.lo - r) return a;
+    const lo = q.hi + r;
     const hi = q.c + this.pit.w - r;
     if (a > hi) return hi;
     if (a >= lo) return a;
     // In the pit wall: out on the nearer side.
-    return a - (q.wall - r) < lo - a ? q.wall - r : lo;
+    return a - (q.lo - r) < lo - a ? q.lo - r : lo;
   }
 
   /**
-   * True on the pit road. By default only behind the pit wall; with `anywhere` also on
-   * the entry and exit roads where they are still open to the track.
+   * True on the pit road. By default only where it runs clear of the track; with
+   * `anywhere` on all pit tarmac, including the entry and exit roads and the open
+   * apron between the track and the pit road ahead of the pit wall.
    */
   onPitLane(near, anywhere = false) {
     const q = this._pitNear(near);
-    if (!q || !q.lane || Math.abs(near.dist - q.c) > this.pit.w) return false;
-    return anywhere ? near.dist > this.half - 2 : q.split && near.dist > q.wall;
+    if (!q || !q.lane) return false;
+    const a = near.dist;
+    if (anywhere && !q.split && this.lineDs(near.s) < this.pit.wallDs) return a > this.half - 2 && a <= q.outer;
+    if (Math.abs(a - q.c) > this.pit.w) return false;
+    return anywhere ? a > this.half - 2 : q.sep;
   }
 
   /** Sideways position of the middle of the pit road at lineDs distance ds. */
