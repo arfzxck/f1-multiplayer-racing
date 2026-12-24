@@ -223,7 +223,7 @@ export class Renderer3D {
       g.font = '700 58px "Titillium Web", Arial, sans-serif';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(text, 256, 54);
+      g.fillText(text, 256, 54, 480); // long names are squeezed to fit
     });
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex }));
     sprite.scale.set(width, (width * 96) / 512, 1);

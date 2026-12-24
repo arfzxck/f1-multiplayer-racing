@@ -267,12 +267,12 @@ export class Track {
   _buildDecor() {
     const rnd = mulberry32(20261224);
     this.grandstands = [
-      { x: 1300, y: 300, w: 700, h: 110, label: 'APEX GP' },
-      { x: 2080, y: 300, w: 700, h: 110, label: 'KESTREL RING' },
-      { x: 2860, y: 300, w: 700, h: 110, label: 'NITROX' },
-      { x: 5010, y: 2500, w: 110, h: 620, label: 'VELOCITA', vertical: true },
-      { x: 1400, y: 3510, w: 760, h: 100, label: 'TORQ FUEL' },
-      { x: 5010, y: 700, w: 110, h: 560, label: 'HALO TYRES', vertical: true },
+      { x: 1300, y: 300, w: 700, h: 110, label: 'ARIF' },
+      { x: 2080, y: 300, w: 700, h: 110, label: 'BECKY BEK GONZALEZ' },
+      { x: 2860, y: 300, w: 700, h: 110, label: 'MADNO' },
+      { x: 5010, y: 2500, w: 110, h: 620, label: 'ZANCOOL', vertical: true },
+      { x: 1400, y: 3510, w: 760, h: 100, label: 'YEOP US' },
+      { x: 5010, y: 700, w: 110, h: 560, label: 'FAIRUZ HOSNI', vertical: true },
     ];
     this.buildings = [
       { x: 1500, y: 800, w: 1900, h: 120, kind: 'pit' },

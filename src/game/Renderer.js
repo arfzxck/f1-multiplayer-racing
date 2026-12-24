@@ -324,7 +324,7 @@ export class Renderer {
       } else {
         ctx.translate(g.x + g.w / 2, g.y + 16);
       }
-      ctx.fillText(g.label, 0, 0);
+      ctx.fillText(g.label, 0, 0, (g.vertical ? g.h : g.w) - 24);
       ctx.restore();
     }
     for (const tr of t.trees) {
