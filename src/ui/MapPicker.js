@@ -1,17 +1,21 @@
 import { TRACKS } from '../game/Tracks.js';
+import { MODES } from '../utils/Constants.js';
 
-/** Circuit buttons. `current()` gives the selected id, `canPick()` whether this player may change it. */
-export function buildMapPicker(root, current, canPick, onPick) {
+/**
+ * A row of choice buttons. `current()` gives the selected id, `canPick()` whether
+ * this player may change it.
+ */
+export function buildPicker(root, options, current, canPick, onPick) {
   const render = () => {
     root.innerHTML = '';
-    for (const t of TRACKS) {
+    for (const o of options) {
       const b = document.createElement('button');
-      b.textContent = t.name;
-      b.title = t.blurb;
-      b.className = current() === t.id ? 'sel' : '';
+      b.textContent = o.name;
+      b.title = o.blurb;
+      b.className = current() === o.id ? 'sel' : '';
       b.disabled = !canPick();
       b.addEventListener('click', () => {
-        onPick(t.id);
+        onPick(o.id);
         render();
       });
       root.appendChild(b);
@@ -20,3 +24,6 @@ export function buildMapPicker(root, current, canPick, onPick) {
   render();
   return render;
 }
+
+export const buildMapPicker = (root, current, canPick, onPick) => buildPicker(root, TRACKS, current, canPick, onPick);
+export const buildModePicker = (root, current, canPick, onPick) => buildPicker(root, MODES, current, canPick, onPick);

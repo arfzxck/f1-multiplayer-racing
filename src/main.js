@@ -21,7 +21,8 @@ import { initLobby } from './ui/Lobby.js';
 import { initHUD } from './ui/HUD.js';
 import { initResults } from './ui/Results.js';
 import { initSettings } from './ui/Settings.js';
-import { buildMapPicker } from './ui/MapPicker.js';
+import { buildMapPicker, buildModePicker } from './ui/MapPicker.js';
+import { initPitGame } from './ui/PitGame.js';
 
 const params = new URLSearchParams(location.search);
 const localMode = params.get('local') === '1';
@@ -152,6 +153,67 @@ const renderMenuMap = buildMapPicker(
   },
 );
 app.syncTrack();
+const modeNote = () => {
+  $('#menu-mode-note').textContent = app.settings.mode === 'hard' ? 'Hard: everyone must make one pit stop, with a tyre-change game.' : 'Normal: a straight race, no pit stop.';
+};
+buildModePicker(
+  $('#menu-mode'),
+  () => app.settings.mode,
+  () => true,
+  (id) => {
+    app.audio.play('click');
+    app.settings.mode = id;
+    saveSettings(app.settings);
+    modeNote();
+  },
+);
+modeNote();
+
+// ---------------------------------------------------------------------------
+// Pit stops (hard mode)
+// ---------------------------------------------------------------------------
+const pitGame = initPitGame(app);
+app.pitGame = pitGame;
+const pitNote = $('#pit-note');
+const pitBtn = $('#hud-pit');
+const renderPit = () => {
+  const r = app.race;
+  const hard = r.mode === 'hard' && r.active && r.me && !r.me.finished;
+  pitBtn.classList.toggle('hidden', !hard);
+  pitNote.classList.toggle('hidden', !hard);
+  if (!hard) return;
+  const st = r.pit;
+  pitBtn.classList.toggle('on', st.request);
+  pitBtn.disabled = st.phase !== 'none';
+  let text = '';
+  if (st.phase === 'in') text = 'Pit lane: the car drives itself';
+  else if (st.phase === 'stopped') text = '';
+  else if (st.phase === 'out') text = 'Pit stop done';
+  else if (st.request) text = 'Pitting at the end of this lap';
+  else if (r.me.pits > 0) text = 'Pit stop done';
+  else if (r.mustPit) text = 'Final lap: the car will pit by itself';
+  else text = app.touch ? 'Pit stop required: tap PIT' : 'Pit stop required: press P';
+  pitNote.textContent = text;
+  pitNote.classList.toggle('done', r.me.pits > 0 && st.phase === 'none');
+  pitNote.classList.toggle('warn', r.me.pits === 0 && r.mustPit);
+};
+app.race.on('pit', (st) => {
+  if (st.phase === 'stopped') {
+    pitGame.start(() => app.race.pitDone());
+  } else if (st.phase !== 'stopped') {
+    pitGame.stop();
+  }
+  renderPit();
+});
+const togglePit = () => {
+  if (app.race.mode !== 'hard' || app.race.phase !== 'racing') return;
+  app.audio.play('click');
+  app.race.requestPit();
+};
+pitBtn.addEventListener('click', togglePit);
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyP' && !e.repeat && currentScreen() === 'game') togglePit();
+});
 
 app.connectRoom = async (kind, code) => {
   if (!app.backend) {
@@ -164,7 +226,7 @@ app.connectRoom = async (kind, code) => {
     playerId = id;
     storePlayerId(id);
   });
-  if (kind === 'create') await room.create({ ...app.profile, map: app.settings.map });
+  if (kind === 'create') await room.create({ ...app.profile, map: app.settings.map, mode: app.settings.mode });
   else await room.join(code, app.profile);
 
   app.room = room;
@@ -178,6 +240,7 @@ app.connectRoom = async (kind, code) => {
   };
   room.on('players', refresh);
   room.on('laps', refresh);
+  room.on('mode', refresh);
   room.on('map', () => {
     app.syncTrack();
     refresh();
@@ -211,6 +274,7 @@ app.connectRoom = async (kind, code) => {
 };
 
 app.leaveRoom = (toMenu = true) => {
+  pitGame.stop();
   clearTimeout(endTimer);
   app.race.abort();
   app.race.detachRoom();
@@ -231,7 +295,7 @@ app.hostStart = () => {
   if (raceInProgress(room.players)) return toast('A race is still running.');
   const grid = gridCandidates(room.players);
   if (grid.length < MIN_PLAYERS) return toast('At least 2 drivers must be ready.');
-  app.race.hostStart(grid, room.laps, room.map);
+  app.race.hostStart(grid, room.laps, room.map, room.mode);
 };
 
 app.rematch = () => {
@@ -262,7 +326,7 @@ app.startPractice = () => {
   if (app.room) app.leaveRoom(false);
   app.solo = true;
   const name = app.profile.name.trim() || 'You';
-  app.race.startSolo({ ...app.profile, name }, 3, app.settings.map);
+  app.race.startSolo({ ...app.profile, name }, 3, app.settings.map, app.settings.mode);
 };
 
 // ---------------------------------------------------------------------------
@@ -270,7 +334,15 @@ app.startPractice = () => {
 // ---------------------------------------------------------------------------
 const race = app.race;
 
+race.on('lap', () => renderPit());
+race.on('finish', () => renderPit());
+race.on('go', () => renderPit());
+race.on('end', () => {
+  pitGame.stop();
+  renderPit();
+});
 race.on('start', () => {
+  pitGame.stop();
   clearTimeout(endTimer);
   closeModal();
   app.room?.setStatus('racing', false);

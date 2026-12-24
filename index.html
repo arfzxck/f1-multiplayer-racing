@@ -20,7 +20,7 @@
       <section id="screen-menu" class="screen active">
         <div class="menu-wrap">
           <div class="menu-left">
-            <p class="eyebrow"><span class="dot"></span> <span id="menu-track">Kestrel Ring</span> &middot; 6-player online</p>
+            <p class="eyebrow"><span class="dot"></span> <span id="menu-track">Suzuka</span> &middot; 6-player online</p>
             <h1 class="title">F1 <em>Multiplayer</em><br />Racing</h1>
             <p class="tagline">Be the first to cross the finish line.</p>
             <nav class="menu-nav">
@@ -38,6 +38,9 @@
             <div class="menu-map">
               <span>Circuit</span>
               <div id="menu-map" class="segmented"></div>
+              <span>Mode</span>
+              <div id="menu-mode" class="segmented"></div>
+              <p id="menu-mode-note" class="hint"></p>
             </div>
             <p id="menu-status" class="menu-status"></p>
           </div>
@@ -123,6 +126,10 @@
                 <div id="map-picker" class="segmented"></div>
               </div>
               <div class="field">
+                <span>Mode <em id="mode-note"></em></span>
+                <div id="mode-picker" class="segmented"></div>
+              </div>
+              <div class="field">
                 <span>Laps <em id="laps-note"></em></span>
                 <div id="laps-picker" class="segmented"></div>
               </div>
@@ -165,7 +172,8 @@
             </ul>
             <div class="tips">
               <h3>Race rules</h3>
-              <p>Up to 6 drivers, three circuits (Kestrel Ring, Sepang and Monaco), 3 laps by default. The host picks the circuit in the lobby. First across the line after the final lap wins. Once the winner finishes, everyone else has 30 seconds to complete the race.</p>
+              <p>Up to 6 drivers, three circuits (Suzuka, Sepang and Monaco), 3 laps by default. The host picks the circuit and the mode in the lobby.</p>
+              <p><b>Hard mode:</b> every driver must make one pit stop. Press P (or the PIT button) to stop at the end of the lap, or just drive into the pit lane. The car drives itself to the pit box; hit four tyres as fast as you can to get going again. If you have not stopped by the final lap, the car pits by itself before the finish. First across the line after the final lap wins. Once the winner finishes, everyone else has 30 seconds to complete the race.</p>
               <h3>Driving tips</h3>
               <p>Brake before the corner, not in it. Grass is slow and the barriers cost speed. Boost drains while held and needs a moment to recharge, so save it for the straights. Press C to switch between the chase and cockpit cameras. Laps only count if you drive the whole circuit in the right direction.</p>
               <h3>On a phone or tablet</h3>
@@ -230,6 +238,7 @@
       <div class="hud-tools">
         <button id="hud-mute" title="Mute">&#128266;</button>
         <button id="hud-cam" title="Change camera (C)">&#127909;</button>
+        <button id="hud-pit" class="hud-pit hidden" title="Pit at the end of this lap (P)">PIT</button>
         <button id="hud-quit" title="Leave race">&#10005;</button>
         <span id="hud-status"></span>
       </div>
@@ -258,6 +267,7 @@
       </div>
       <div id="lights" class="lights hidden"><i></i><i></i><i></i><b id="lights-text"></b></div>
       <div id="race-banner" class="race-banner hidden"></div>
+      <div id="pit-note" class="pit-note hidden"></div>
       <div id="touch" class="touch hidden">
         <div class="touch-left">
           <button class="tbtn" data-ctl="left">&#9664;</button>
@@ -271,6 +281,8 @@
         </div>
       </div>
     </div>
+
+    <div id="pit-game" class="pit-game hidden"><canvas id="pit-canvas"></canvas></div>
 
     <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
       <div class="modal-box">

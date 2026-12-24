@@ -8,6 +8,8 @@
 .menu-row .btn { flex: 1; padding-left: 10px; padding-right: 10px; }
 /* Circuit choice on the main menu */
 .menu-map { margin: 18px 0 0; max-width: 470px; }
+.menu-map .segmented + span { margin-top: 12px; }
+.menu-map .hint { margin: 8px 0 0; }
 .menu-map > span { display: block; color: var(--dim); font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 6px; }
 .menu-status { color: var(--dim); font-size: 13px; margin: 20px 0 0; max-width: 470px; }
 .menu-status b { color: #ffd21a; }

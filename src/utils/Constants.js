@@ -15,9 +15,33 @@ export const COLORS = [
   { id: 'green', name: 'Green', hex: '#19c463', dark: '#0a6331', team: 'Emerald Torque' },
   { id: 'purple', name: 'Purple', hex: '#9a4dff', dark: '#47198a', team: 'Violet Storm' },
   { id: 'white', name: 'White', hex: '#f1f3f6', dark: '#7e8794', team: 'Ghost Works' },
+  // Two-tone cars: `hex` is the colour used in lists and on the map, `body` the bodywork.
+  { id: 'teal', name: 'Black and teal', hex: '#00d2be', dark: '#00a596', body: '#14161a', accent: '#00d2be', team: 'Obsidian Jade' },
+  { id: 'orange', name: 'Orange and black', hex: '#ff8000', dark: '#17181c', body: '#ff8000', accent: '#17181c', team: 'Ember Vortex' },
 ];
 export const COLOR_IDS = COLORS.map((c) => c.id);
 export const colorById = (id) => COLORS.find((c) => c.id === id) || COLORS[0];
+
+/** Paint of a car: bodywork, secondary panels and stripe colour. */
+export function livery(id) {
+  const c = colorById(id);
+  return { main: c.body || c.hex, dark: c.dark, accent: c.accent || (c.id === 'white' ? '#e3122b' : '#ffffff') };
+}
+
+// Normal: a straight race. Hard: every driver must make one pit stop.
+export const MODES = [
+  { id: 'normal', name: 'Normal', blurb: 'Straight race, no pit stop' },
+  { id: 'hard', name: 'Hard', blurb: 'One pit stop is compulsory' },
+];
+export const MODE_IDS = MODES.map((m) => m.id);
+
+export const PIT = {
+  SPEED: 178, // pit lane limit, about 80 km/h
+  TYRES: 4, // tyres to hit in the pit stop game
+  MIN_STOP_MS: 1300, // shortest possible stop
+  SEEN_STOP_MS: 800, // how long other players must see a car standing in the pits
+  APPROACH: 450, // the pit autopilot takes over this far before the lane
+};
 
 export const DESIGNS = [
   { id: 'arrow', name: 'Arrow GP', blurb: 'Centre stripe' },

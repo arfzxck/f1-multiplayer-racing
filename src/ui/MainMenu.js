@@ -13,7 +13,7 @@ export function buildSwatches(root, getSelected, onPick, taken = () => []) {
     for (const c of COLORS) {
       const b = document.createElement('button');
       b.className = `swatch ${getSelected() === c.id ? 'sel' : ''}`;
-      b.style.background = `linear-gradient(160deg, ${c.hex}, ${c.dark})`;
+      b.style.background = c.body ? `linear-gradient(135deg, ${c.body} 50%, ${c.body === c.hex ? c.accent : c.hex} 50%)` : `linear-gradient(160deg, ${c.hex}, ${c.dark})`;
       b.title = `${c.name} (${c.team})`;
       b.setAttribute('aria-label', c.name);
       b.disabled = blocked.includes(c.id);

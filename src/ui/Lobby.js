@@ -1,4 +1,4 @@
-import { buildMapPicker } from './MapPicker.js';
+import { buildMapPicker, buildModePicker } from './MapPicker.js';
 import { LAP_OPTIONS, MAX_PLAYERS, MIN_PLAYERS, colorById } from '../utils/Constants.js';
 import { escapeHtml } from '../utils/Helpers.js';
 import { paintCarPreview } from '../game/CarSprites.js';
@@ -40,6 +40,13 @@ export function initLobby(app) {
     (id) => room()?.setMap(id),
   );
 
+  const renderMode = buildModePicker(
+    $('#mode-picker'),
+    () => room()?.mode,
+    () => !!room()?.isHost,
+    (id) => room()?.setMode(id),
+  );
+
   const lapsRoot = $('#laps-picker');
   const renderLaps = () => {
     const r = room();
@@ -58,7 +65,9 @@ export function initLobby(app) {
     }
     $('#laps-note').textContent = r.isHost ? '' : '(set by host)';
     $('#map-note').textContent = r.isHost ? '' : '(set by host)';
+    $('#mode-note').textContent = r.mode === 'hard' ? '(one pit stop each)' : r.isHost ? '' : '(set by host)';
     renderMap();
+    renderMode();
   };
 
   $('#btn-ready').addEventListener('click', () => {

@@ -25,13 +25,30 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 
 | Circuit | Character |
 | --- | --- |
-| Kestrel Ring | Invented circuit: wide, flowing, forgiving |
+| Suzuka | Figure of eight: the back straight crosses the lap on a bridge. Esses, hairpin, chicane |
 | Sepang | Two long straights joined by a big hairpin, fast sweepers |
 | Monaco | Narrow streets with walls right at the kerb, a tight hairpin and a tunnel |
 
 Pick a circuit on the main menu for practice. In a room the host picks it in the lobby and everyone races on it; a room you create starts on your menu choice.
 
-Sepang and Monaco are hand-drawn approximations that follow the corner sequence and overall shape of the real places. They are not surveyed copies and use no official branding. Circuits are defined in `src/game/Tracks.js` as a list of corner points, so adding another is a matter of adding one entry (`npm test` checks that a new layout closes, never touches itself and can be lapped).
+All three are hand-drawn approximations that follow the corner sequence and overall shape of the real places. They are not surveyed copies and use no official branding. Circuits are defined in `src/game/Tracks.js` as a list of corner points, so adding another is a matter of adding one entry (`npm test` checks that a new layout closes, only crosses itself at a bridge, has a usable pit lane and can be lapped).
+
+## Game modes
+
+| Mode | Rule |
+| --- | --- |
+| Normal | A straight race. The pit lane is there but nothing happens in it. |
+| Hard | Every driver must make one pit stop. |
+
+In hard mode:
+
+- Press **P** (or the **PIT** button) to stop at the end of the current lap, or simply drive into the pit lane before the pit box. From there the car drives itself: pit lane speed limit, stop in the yellow box, and back out.
+- While the car is stopped, tyres are thrown up on screen. Hit four of them (click, tap or swipe through them; Space also works, more slowly). The faster you are, the less time you lose. The shortest possible stop is 1.3 seconds.
+- A driver who has not stopped by the final lap is taken into the pits automatically before the finish line.
+- Cars do not collide with each other in the pit lane.
+- Other players' games only accept a finish from a car they watched standing still in the pit lane, so a modified client cannot skip the stop.
+
+The mode is chosen next to the circuit: on the main menu for practice, by the host in the lobby for a room.
 
 ## Camera views
 
@@ -142,4 +159,4 @@ tests/                    automated tests (run with npm test)
 
 ## Tuning
 
-Car handling, boost, network rate and race timing are all constants in [`src/utils/Constants.js`](src/utils/Constants.js). The circuit is the list of corners at the top of [`src/game/Track.js`](src/game/Track.js).
+Car handling, boost, network rate and race timing are all constants in [`src/utils/Constants.js`](src/utils/Constants.js). Circuits are lists of corners in [`src/game/Tracks.js`](src/game/Tracks.js).

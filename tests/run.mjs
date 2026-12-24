@@ -8,6 +8,7 @@ import { TRACKS } from '../src/game/Tracks.js';
 import { Car } from '../src/game/Car.js';
 import { stepCar } from '../src/game/Physics.js';
 import { LapTracker } from '../src/game/LapManager.js';
+import { PIT } from '../src/utils/Constants.js';
 import { RoomManager } from '../src/multiplayer/RoomManager.js';
 import { RaceManager } from '../src/multiplayer/RaceManager.js';
 import { gridCandidates, raceInProgress, isValidCode } from '../src/multiplayer/PlayerManager.js';
@@ -26,7 +27,7 @@ const test = async (name, fn) => {
     passed++;
     console.log(`  ok   ${name}`);
   } catch (err) {
-    console.log(`  FAIL ${name}\n       ${err.stack.split('\n').slice(0, 4).join('\n       ')}`);
+    console.log(`  FAIL ${name}\n       ${err.stack.split('\n').slice(0, 14).join('\n       ')}`);
     process.exitCode = 1;
   }
 };
@@ -196,6 +197,10 @@ for (const def of TRACKS) {
         let ds = Math.abs(t.cum[j] - t.cum[i]);
         ds = Math.min(ds, t.length - ds);
         if (ds < Math.PI * t.limit + 60) continue;
+        // The one place a lap may cross itself is under its bridge.
+        const X = t.bridge?.cross;
+        const R = 2 * t.limit + 60;
+        if (X && Math.hypot(t.px[i] - X.x, t.py[i] - X.y) < R && Math.hypot(t.px[j] - X.x, t.py[j] - X.y) < R) continue;
         assert.ok(Math.hypot(t.px[i] - t.px[j], t.py[i] - t.py[j]) >= 2 * t.limit, 'two parts of the lap share a barrier');
       }
     }
@@ -230,14 +235,14 @@ for (const def of TRACKS) {
   });
 }
 await test('loading another circuit changes the same track object in place', () => {
-  const t = new Track('kestrel');
+  const t = new Track('suzuka');
   const v = t.version;
   t.load('monaco');
   assert.equal(t.id, 'monaco');
   assert.equal(t.half, 60);
   assert.ok(t.version > v && t.tunnel);
   t.load('nonsense');
-  assert.equal(t.id, 'kestrel', 'unknown ids fall back to the default circuit');
+  assert.equal(t.id, 'suzuka', 'unknown ids fall back to the default circuit');
 });
 
 // ---------------------------------------------------------------------------
@@ -258,6 +263,11 @@ function makeClient(hub, i, skewMs = 0) {
     room.setStatus('racing', false);
   });
   race.on('go', () => (c.goAt = T));
+  // The pit crew: finishes the tyre game the moment the car stops.
+  race.on('pit', (st) => {
+    c.events.push('pit:' + st.phase);
+    if (st.phase === 'stopped') race.pitDone();
+  });
   race.on('end', (r) => {
     c.results = r;
     room.setStatus('results', false);
@@ -351,12 +361,12 @@ await test('host can change the circuit; others see it; non-hosts cannot; a late
   for (const k of clients) assert.equal(k.room.map, 'sepang');
   clients[0].room.setMap('not-a-circuit');
   assert.equal(clients[0].room.map, 'sepang');
-  clients[0].room.setMap('kestrel');
+  clients[0].room.setMap('suzuka');
   await run(hub, clients, 500);
-  for (const k of clients) assert.equal(k.room.map, 'kestrel');
+  for (const k of clients) assert.equal(k.room.map, 'suzuka');
 });
 await test('a race start carries the circuit and every car is placed on it', () => {
-  const t = new Track('kestrel');
+  const t = new Track('suzuka');
   const solo = new RaceManager(t);
   solo.clock = () => T;
   solo.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 1, 'monaco');
@@ -553,5 +563,141 @@ await test('a client that reports an impossibly early finish time is clamped', a
   const seen = host.results.find((r) => r.id === liar.room.id);
   assert.ok(seen.time > botLapMs * 0.6, `liar's accepted time ${seen.time} ms is realistic`);
 });
+
+// ---------------------------------------------------------------------------
+console.log('Pit stops (hard mode)');
+for (const def of TRACKS) {
+  await test(`${def.name}: the pit lane is tarmac inside the barriers, with a wider wall only on its side`, () => {
+    const t = new Track(def.id);
+    const p = t.pit;
+    assert.ok(p, 'has a pit lane');
+    const near = {};
+    for (let ds = -p.before; ds <= p.after; ds += 20) {
+      const q = t.pointAt(t.length + ds);
+      const off = t.pitOffset(ds);
+      t.nearest(q.x - q.ty * off, q.y + q.tx * off, q.idx, near);
+      assert.ok(near.dist <= t.limitAt(near) - PHYS.CAR_RADIUS, `pit line inside the wall at ${ds}`);
+    }
+    const box = t.pointAt(t.length + p.boxDs);
+    t.nearest(box.x - box.ty * p.side * p.lane, box.y + box.tx * p.side * p.lane, box.idx, near);
+    assert.ok(t.onPitLane(near), 'the box is on the pit lane');
+    t.nearest(box.x + box.ty * p.side * p.lane, box.y - box.tx * p.side * p.lane, box.idx, near);
+    assert.ok(!t.onPitLane(near) && t.limitAt(near) === t.limit, 'the other side of the road is unchanged');
+  });
+}
+
+/** One car alone, driven by the test driver, on its own track and clock. */
+function soloRace(map, mode, laps, onLap) {
+  const t = new Track(map);
+  const race = new RaceManager(t);
+  let now = 5_000_000;
+  race.clock = () => now;
+  const log = { phases: [], stopMs: 0, impacts: 0, finished: null, race, track: t, pitLap: null };
+  let stoppedAt = 0;
+  race.on('pit', (st) => {
+    log.phases.push(st.phase);
+    if (st.phase === 'stopped') {
+      stoppedAt = now;
+      log.pitLap = race.me.tracker.crossings;
+      race.pitDone();
+    }
+    if (st.phase === 'out') log.stopMs = now - stoppedAt;
+  });
+  race.on('impact', () => race.pit.phase !== 'none' && log.impacts++);
+  race.on('lap', (l) => onLap && onLap(race, l));
+  race.on('finish', (f) => (log.finished = f));
+  race.startSolo({ name: 'Solo', color: 'teal', design: 'arrow' }, laps, map, mode);
+  for (let i = 0; i < 400 * 60 && !log.finished; i++) {
+    now += TICK;
+    race.input = botInput(race.me.car, t, 1);
+    race.update();
+  }
+  for (let i = 0; i < 5; i++) {
+    now += TICK;
+    race.update();
+  }
+  return log;
+}
+
+for (const def of TRACKS) {
+  await test(`${def.name}: a driver who has not stopped is taken into the pits on the final lap, then finishes`, () => {
+    const log = soloRace(def.id, 'hard', 1);
+    assert.ok(log.finished, 'finished the race');
+    assert.deepEqual(log.phases.filter((x, i, a) => x !== a[i - 1]), ['in', 'stopped', 'out', 'none']);
+    assert.equal(log.race.me.pits, 1);
+    assert.ok(log.stopMs >= PIT.MIN_STOP_MS - 20, `stood still for ${log.stopMs} ms`);
+    assert.equal(log.impacts, 0, 'the autopilot did not hit a wall');
+    console.log(`       (${def.name}: 1 lap with a stop ${(log.finished.time / 1000).toFixed(2)}s)`);
+  });
+}
+await test('normal mode: no pit stop is asked for or made', () => {
+  const log = soloRace('suzuka', 'normal', 1);
+  assert.ok(log.finished);
+  assert.deepEqual(log.phases, []);
+  assert.equal(log.race.me.pits, 0);
+});
+await test('asking for a stop early works, and the final lap is then left alone', () => {
+  let asked = false;
+  const log = soloRace('suzuka', 'hard', 3, (race) => {
+    if (!asked) race.requestPit();
+    asked = true;
+  });
+  assert.ok(log.finished);
+  assert.equal(log.race.me.pits, 1, 'exactly one stop');
+  assert.equal(log.pitLap, 2, 'made on the lap it was asked for');
+});
+await test('the new liveries are accepted like any other colour', () => {
+  assert.equal(new Car('a', 'A', 'teal', 'arrow').color, 'teal');
+  assert.equal(new Car('a', 'A', 'orange', 'viper').color, 'orange');
+});
+
+{
+  const hub2 = new Hub();
+  const three = [0, 1, 2].map((i) => makeClient(hub2, i, [0, 700, -1200][i]));
+  await test('hard mode online: the host picks it, everyone pits and finishes with the same result', async () => {
+    track.load('suzuka');
+    const code2 = await three[0].room.create({ name: 'Arif', color: 'teal', design: 'arrow', mode: 'hard' });
+    await run(hub2, three, 300);
+    await three[1].room.join(code2, { name: 'Amir', color: 'orange', design: 'viper' });
+    await three[2].room.join(code2, { name: 'Danish', color: 'red', design: 'titan' });
+    await run(hub2, three, 2500);
+    for (const k of three) assert.equal(k.room.mode, 'hard');
+    three[1].room.setMode('normal');
+    await run(hub2, three, 400);
+    for (const k of three) assert.equal(k.room.mode, 'hard', 'only the host can change the mode');
+    for (const k of three) k.room.setReady(true);
+    await run(hub2, three, 600);
+    const host = three[0];
+    assert.ok(host.race.hostStart(gridCandidates(host.room.players), 1, host.room.map, host.room.mode));
+    const done = await run(hub2, three, 200000, () => three.every((k) => k.results));
+    assert.ok(done, 'race ended for everyone');
+    for (const k of three) {
+      assert.equal(k.race.mode, 'hard');
+      assert.equal(k.race.me.pits, 1, `${k.name} made a stop`);
+      assert.ok(k.results.every((r) => r.finished), 'all classified');
+      assert.deepEqual(k.results.map((r) => r.id), host.results.map((r) => r.id), JSON.stringify(three.map((q) => q.results.map((r) => [r.name, r.time, r.finished]))));
+    }
+    for (const k of three) for (const e of k.race.entries.values()) if (!e.isMe) assert.ok(e.pitMs >= PIT.SEEN_STOP_MS, `stop of ${e.car.name} was seen (${e.pitMs} ms)`);
+  });
+  await test('hard mode online: a driver who skips the stop is not classified as a finisher', async () => {
+    await run(hub2, three, 1500);
+    const host = three[0];
+    const cheater = three[2];
+    for (const k of three) k.results = null;
+    assert.ok(host.race.hostStart(gridCandidates(host.room.players), 1, host.room.map, 'hard'));
+    await run(hub2, three, 300);
+    cheater.race.mode = 'normal'; // a modified client that ignores the rule
+    const honest = three.slice(0, 2);
+    const done = await run(hub2, three, 200000, () => honest.every((k) => k.results));
+    assert.ok(done);
+    assert.equal(cheater.race.me.pits, 0);
+    assert.ok(cheater.race.me.finished, 'the cheater thinks it finished');
+    for (const k of honest) {
+      const row = k.results.find((r) => r.id === cheater.room.id);
+      assert.equal(row.finished, false, 'finish without a stop rejected');
+      assert.equal(row.pos, 3);
+    }
+  });
+}
 
 console.log(`\n${passed} checks passed${process.exitCode ? ', SOME FAILED' : ''}`);

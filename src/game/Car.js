@@ -9,6 +9,7 @@ export class Car {
     this.design = DESIGN_IDS.includes(design) ? design : DESIGN_IDS[0];
     this.x = 0;
     this.y = 0;
+    this.z = 0; // road height under the car (bridges)
     this.angle = 0;
     this.vx = 0;
     this.vy = 0;

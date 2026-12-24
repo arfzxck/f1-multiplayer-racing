@@ -2,12 +2,13 @@ import { PHYS } from '../utils/Constants.js';
 
 /**
  * Keep the car inside the barriers. The barrier is the set of points further than
- * track.limit from the centreline, which matches how the track is drawn.
+ * the track limit from the centreline (wider beside the pit lane), which matches how
+ * the track is drawn.
  * Returns the impact speed (0 when there was no hit).
  */
 export function resolveBarrier(car, track) {
   const near = car.near;
-  const max = track.limit - PHYS.CAR_RADIUS;
+  const max = track.limitAt(near) - PHYS.CAR_RADIUS;
   if (near.dist <= max) return 0;
   const over = near.dist - max;
   car.x -= near.nx * over;

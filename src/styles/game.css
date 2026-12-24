@@ -109,3 +109,14 @@ body.touch-ui .boost { width: 110px; padding-bottom: 4px; }
   .lights { top: 30%; padding: 10px 16px; }
   .lights i { width: 40px; height: 40px; }
 }
+
+/* Pit stops (hard mode) */
+.hud-tools .hud-pit { width: auto; padding: 0 12px; font-weight: 800; letter-spacing: 0.08em; font-size: 13px; }
+.hud-tools .hud-pit.on { background: #ffd21a; color: #111; border-color: #ffd21a; }
+.hud-tools .hud-pit:disabled { opacity: 0.45; }
+.pit-note { position: absolute; top: 84px; left: 50%; transform: translateX(-50%); padding: 6px 14px; background: rgba(14, 15, 19, 0.82); border-left: 3px solid #ffd21a; font-weight: 700; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; pointer-events: none; }
+.pit-note:empty { display: none; }
+.pit-note.done { border-color: #19c463; color: #9be8bd; }
+.pit-note.warn { border-color: var(--red); color: #ffb3bd; }
+.pit-game { position: fixed; inset: 0; z-index: 40; touch-action: none; }
+.pit-game canvas { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }

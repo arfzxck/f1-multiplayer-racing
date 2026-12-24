@@ -32,6 +32,7 @@ export function loadSettings() {
     fullscreen: s.fullscreen === true,
     camera: s.camera === 'cockpit' ? 'cockpit' : 'chase',
     map: TRACK_IDS.includes(s.map) ? s.map : DEFAULT_TRACK,
+    mode: s.mode === 'hard' ? 'hard' : 'normal',
   };
 }
 export const saveSettings = (s) => write(SETTINGS_KEY, s);

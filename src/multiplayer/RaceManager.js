@@ -1,5 +1,5 @@
-import { LAP_OPTIONS, MAX_PLAYERS, NET, PHYS, RACE } from '../utils/Constants.js';
-import { Emitter, clamp, now, randomId, sanitizeName, shuffle } from '../utils/Helpers.js';
+import { LAP_OPTIONS, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, RACE } from '../utils/Constants.js';
+import { Emitter, clamp, now, randomId, sanitizeName, shuffle, wrapAngle } from '../utils/Helpers.js';
 import { Car } from '../game/Car.js';
 import { stepCar } from '../game/Physics.js';
 import { resolveCarCar } from '../game/Collision.js';
@@ -19,6 +19,7 @@ const NO_INPUT = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: fal
  *     positions it receives, and only accepts a finish it has seen happen,
  *   - position jumps faster than a car can travel are ignored for lap credit,
  *   - claimed finish times are bounded by when the finish was observed.
+ *   - in hard mode a finish only counts for a car that was seen standing in the pits.
  * The host only starts the race and announces the end; the classification is
  * computed locally by every client from the same validated data.
  */
@@ -36,6 +37,9 @@ export class RaceManager extends Emitter {
     this.results = null;
     this.raceId = null;
     this.laps = 0;
+    this.mode = 'normal';
+    // My pit stop: none -> in (autopilot drives to the box) -> stopped -> out -> none
+    this.pit = { phase: 'none', request: false, stopT: 0, release: false };
     this._offs = [];
   }
 
@@ -71,19 +75,19 @@ export class RaceManager extends Emitter {
   // --- starting -----------------------------------------------------------
 
   /** Host only: announce a race for these players. */
-  hostStart(players, laps, map = this.track.id) {
+  hostStart(players, laps, map = this.track.id, mode = 'normal') {
     if (!this.room || !this.room.isHost || this.active) return false;
     const grid = shuffle(players.slice(0, MAX_PLAYERS)).map((p) => ({ id: p.id, name: p.name, color: p.color, design: p.design }));
-    const msg = { r: randomId(5), laps, map, at: Math.round(this.clock() + RACE.COUNTDOWN_MS), grid };
+    const msg = { r: randomId(5), laps, map, mode, at: Math.round(this.clock() + RACE.COUNTDOWN_MS), grid };
     this.room.send('start', msg);
     this._begin(msg, msg.at, this.room.id);
     return true;
   }
 
   /** Practice: one car, no network. */
-  startSolo(profile, laps, map = this.track.id) {
+  startSolo(profile, laps, map = this.track.id, mode = 'normal') {
     const id = 'solo';
-    const msg = { r: randomId(5), laps, map, grid: [{ id, name: profile.name, color: profile.color, design: profile.design }] };
+    const msg = { r: randomId(5), laps, map, mode, grid: [{ id, name: profile.name, color: profile.color, design: profile.design }] };
     this._begin(msg, this.clock() + 4200, id);
   }
 
@@ -108,6 +112,8 @@ export class RaceManager extends Emitter {
     this.laps = LAP_OPTIONS.includes(msg.laps) ? msg.laps : 3;
     // Everyone races on the circuit the host announced.
     if (TRACK_IDS.includes(msg.map) && msg.map !== this.track.id) this.track.load(msg.map);
+    this.mode = MODE_IDS.includes(msg.mode) && this.track.pit ? msg.mode : 'normal';
+    this.pit = { phase: 'none', request: false, stopT: 0, release: false };
     this.localStart = localStart;
     this.phase = 'countdown';
     this.results = null;
@@ -141,6 +147,8 @@ export class RaceManager extends Emitter {
         seenAt: 0,
         dnf: false,
         rejected: 0,
+        pits: 0, // my own completed stops
+        pitMs: 0, // how long we have watched this car stand in the pits
       };
       e.tracker.reset(slot.s);
       this.entries.set(g.id, e);
@@ -154,7 +162,7 @@ export class RaceManager extends Emitter {
     this.endPending = 0;
     this.hostOrder = null;
     this.minTime = ((this.laps * this.track.length) / PHYS.VTOP_BOOST) * 1000;
-    this.emit('start', { laps: this.laps, raceId: this.raceId });
+    this.emit('start', { laps: this.laps, raceId: this.raceId, mode: this.mode });
   }
 
   // --- per-frame ----------------------------------------------------------
@@ -223,9 +231,26 @@ export class RaceManager extends Emitter {
       // Chequered flag: the driver keeps the wheel, the car slows itself down.
       inp = { throttle: 0, brake: car.vf > 140 ? 0.5 : 0, steer: this.input.steer, handbrake: false, boost: false };
     }
-    let impact = stepCar(car, inp, this.track, PHYS.FIXED_DT, this.sensitivity);
+    const auto = this._pitControl(me, simT);
+    if (auto) inp = auto;
+    let impact = 0;
+    if (this.pit.phase === 'stopped') {
+      // Standing in the pit box: the car does not move at all.
+      car.vx = 0;
+      car.vy = 0;
+      car.throttle = 0;
+      car.braking = false;
+      car.skidding = false;
+      car.derive();
+    } else {
+      impact = stepCar(car, inp, this.track, PHYS.FIXED_DT, auto ? 1.6 : this.sensitivity);
+    }
+    car.z = this.track.hgt[car.near.idx];
+    const pitting = this.pit.phase !== 'none' || this.track.onPitLane(car.near);
     for (const e of this.entries.values()) {
       if (e.isMe || e.dnf || e.lagBase === null) continue;
+      // No contact in the pit lane, or between the bridge and the road under it.
+      if (pitting || this.track.onPitLane(e.near) || Math.abs(car.z - e.car.z) > 20) continue;
       impact = Math.max(impact, resolveCarCar(car, e.car));
     }
     if (impact > 40) this.emit('impact', impact);
@@ -240,6 +265,92 @@ export class RaceManager extends Emitter {
         this.emit('lap', { lap: n, lapTime: times[n - 1] - times[n - 2] });
       }
     }
+  }
+
+  // --- pit stops (hard mode) ----------------------------------------------
+
+  /** True when I still owe a stop and this is my last chance to make it. */
+  get mustPit() {
+    const me = this.me;
+    return this.mode === 'hard' && !!me && me.pits === 0 && !me.finished && me.tracker.crossings >= this.laps;
+  }
+
+  /** Ask for (or cancel) a stop at the end of this lap. */
+  requestPit(on = !this.pit.request) {
+    if (this.mode !== 'hard' || this.pit.phase !== 'none') return;
+    this.pit.request = !!on;
+    this.emit('pit', this.pit);
+  }
+
+  /** The pit crew is done (the mini-game was completed): leave when the minimum time is up. */
+  pitDone() {
+    if (this.pit.phase === 'stopped') this.pit.release = true;
+  }
+
+  /**
+   * While pitting the car drives itself: along the pit lane at the speed limit, to a
+   * stop in the box, and out again. Returns the controls to use, or null when the
+   * driver has the car.
+   */
+  _pitControl(me, simT) {
+    const tr = this.track;
+    const p = tr.pit;
+    const st = this.pit;
+    if (this.mode !== 'hard' || !p) return null;
+    if (me.finished) {
+      // Crossed the finish line in the pit lane: the stop is over.
+      if (st.phase !== 'none') {
+        st.phase = 'none';
+        this.emit('pit', st);
+      }
+      return null;
+    }
+    const car = me.car;
+    const ds = tr.lineDs(car.near.s);
+
+    if (st.phase === 'none') {
+      const approaching = ds >= -p.before - PIT.APPROACH && ds < -p.before + 150 && me.tracker.crossings >= 1;
+      const droveIn = tr.onPitLane(car.near) && ds < p.boxDs - 30;
+      if (!droveIn && !((st.request || this.mustPit) && approaching)) return null;
+      st.phase = 'in';
+      st.request = false;
+      this.emit('pit', st);
+    }
+    if (st.phase === 'stopped') {
+      if (st.release && simT - st.stopT >= PIT.MIN_STOP_MS) {
+        st.phase = 'out';
+        st.release = false;
+        me.pits++;
+        this.emit('pit', st);
+      } else {
+        return { throttle: 0, brake: 1, steer: 0, handbrake: false, boost: false };
+      }
+    }
+
+    // Aim at a point further down the pit lane line.
+    const look = 50 + car.speed * 0.22;
+    const q = tr.pointAt(car.near.s + look, this._pitPoint || (this._pitPoint = {}));
+    const off = tr.pitOffset(ds + look);
+    const da = wrapAngle(Math.atan2(q.y + q.tx * off - car.y, q.x - q.ty * off - car.x) - car.angle);
+    let target = PIT.SPEED;
+    if (st.phase === 'in') {
+      const toBox = p.boxDs - ds;
+      if (toBox <= 0.5 || ds > 0) {
+        st.phase = 'stopped';
+        st.stopT = simT;
+        st.release = false;
+        this.emit('pit', st);
+        return { throttle: 0, brake: 1, steer: 0, handbrake: false, boost: false };
+      }
+      if (ds < -p.before) target = Math.sqrt(PIT.SPEED * PIT.SPEED + 2 * 600 * (-p.before - ds));
+      target = Math.min(target, Math.max(14, Math.sqrt(2 * 300 * Math.max(0, toBox - 3))));
+    } else if (ds > p.after - 10 && ds < p.after + 400) {
+      st.phase = 'none';
+      this.emit('pit', st);
+      return null;
+    }
+    const err = target - car.vf;
+    return { throttle: err > 0 ? clamp(err / 40, 0, 1) : 0, brake: err < -4 ? clamp(-err / 25, 0, 1) : 0, steer: clamp(da * 3, -1, 1), handbrake: false, boost: false };
   }
 
   // --- network ------------------------------------------------------------
@@ -269,7 +380,12 @@ export class RaceManager extends Emitter {
     }
     const near = this.track.nearest(snap.x, snap.y, e.hint, e.near);
     e.hint = near.idx;
-    if (near.dist > this.track.limit + 40) plausible = false; // outside the barriers
+    if (near.dist > this.track.maxLimit + 40) plausible = false; // outside the barriers
+    e.car.z = this.track.hgt[near.idx];
+    // A pit stop only counts if we watched the car stand still on the pit lane.
+    if (plausible && last && this.mode === 'hard' && this.track.onPitLane(near) && Math.hypot(snap.x - last.x, snap.y - last.y) < 6) {
+      e.pitMs += Math.min(snap.t - last.t, 600);
+    }
 
     e.buf.push(snap);
     if (!plausible) {
@@ -277,7 +393,8 @@ export class RaceManager extends Emitter {
       e.tracker.resync(near.s, snap.t);
     } else {
       const crossTime = e.tracker.update(near.s, snap.t);
-      if (crossTime !== null && e.seenFinish === null && e.tracker.crossings >= this.laps + 1) {
+      const pitted = this.mode !== 'hard' || e.pitMs >= PIT.SEEN_STOP_MS;
+      if (crossTime !== null && e.seenFinish === null && pitted && e.tracker.crossings >= this.laps + 1) {
         e.seenFinish = crossTime;
         e.seenAt = rt;
       }
@@ -404,7 +521,8 @@ export class RaceManager extends Emitter {
     rows.sort((a, b) => {
       const g = group(a) - group(b);
       if (g) return g;
-      if (a.finished) return a.time - b.time || a.slot - b.slot;
+      // Whole milliseconds, as sent over the network, so a dead heat is broken the same way (grid order) on every client.
+      if (a.finished) return Math.round(a.time) - Math.round(b.time) || a.slot - b.slot;
       if (this.hostOrder && hostRank(a.id) !== hostRank(b.id)) return hostRank(a.id) - hostRank(b.id);
       return b.progress - a.progress || a.slot - b.slot;
     });

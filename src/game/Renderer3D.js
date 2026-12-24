@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PHYS, colorById } from '../utils/Constants.js';
+import { PHYS, colorById, livery } from '../utils/Constants.js';
 import { clamp, wrapAngle } from '../utils/Helpers.js';
 
 // The game's renderer. The simulation is 2D: a point (x, y) on the circuit map
@@ -37,6 +37,7 @@ export class Renderer3D {
     this.camera = new THREE.PerspectiveCamera(64, 1, 3, 9000);
     this.cars = new Map();
     this.camAngle = null;
+    this.camZ = 0;
     this.flyDir = { x: 1, y: 0 };
     this.flyInit = false;
     this.skidVersion = -1;
@@ -126,11 +127,14 @@ export class Renderer3D {
     const pos = new Float32Array(count * 18);
     const col = new Float32Array(count * 18);
     const c = new THREE.Color();
+    // Offsets and heights may be numbers or functions of the sample index.
+    // Heights sit on top of the road's own height (bridges).
     const pt = (k, o, y, arr, at) => {
       const i = ((k % n) + n) % n;
-      arr[at] = t.px[i] - t.ty[i] * o;
-      arr[at + 1] = y;
-      arr[at + 2] = t.py[i] + t.tx[i] * o;
+      const off = typeof o === 'function' ? o(i) : o;
+      arr[at] = t.px[i] - t.ty[i] * off;
+      arr[at + 1] = (typeof y === 'function' ? y(i) : y) + t.hgt[i];
+      arr[at + 2] = t.py[i] + t.tx[i] * off;
     };
     for (let s = 0; s < count; s++) {
       const k = from + s;
@@ -160,7 +164,7 @@ export class Renderer3D {
       return m;
     };
     // Run-off grass, edge lines, asphalt, rubbered racing line
-    add(this._ribbon(0, n, -t.limit, 0.2, t.limit, 0.2, () => t.theme.verge), 1);
+    add(this._ribbon(0, n, (i) => -t.limitIdx(i, -1), 0.2, (i) => t.limitIdx(i, 1), 0.2, () => t.theme.verge), 1);
     add(this._ribbon(0, n, -t.half - 4, 0.4, t.half + 4, 0.4, () => 0xf0f2f5), 2);
     add(this._ribbon(0, n, -t.half, 0.6, t.half, 0.6, (k) => (k % 2 ? 0x2b2d34 : 0x292b32)), 4);
     add(this._ribbon(0, n, -32, 0.7, 32, 0.7, () => 0x24262c), 5);
@@ -174,10 +178,49 @@ export class Renderer3D {
     const wall = (k) => (Math.floor(k / 5) % 2 ? 0xc8102e : 0xe6e9ee);
     const cap = () => 0x9aa1ad;
     for (const side of [-1, 1]) {
-      const o = side * t.limit;
+      const o = (i) => side * t.limitIdx(i, side);
+      const o7 = (i) => side * (t.limitIdx(i, side) + 7);
       add(this._ribbon(0, n, o, 0, o, 18, wall), 0);
-      add(this._ribbon(0, n, o, 18, o + side * 7, 18, cap), 0);
-      add(this._ribbon(0, n, o + side * 7, 18, o + side * 7, 0, cap), 0);
+      add(this._ribbon(0, n, o, 18, o7, 18, cap), 0);
+      add(this._ribbon(0, n, o7, 18, o7, 0, cap), 0);
+    }
+    // Pit lane: tarmac beside the start straight, a stop box and a sign at the entry
+    if (t.pit) {
+      const p = t.pit;
+      const inner = p.side * (t.half + 5);
+      const outer = (i) => p.side * (t.half + 5 + (p.outer - 4 - t.half - 5) * t.pitF[i]);
+      add(this._ribbon(p.fromIdx, p.toIdx, inner, 0.6, outer, 0.6, () => 0x3a3d46), 4);
+      const box = t.pointAt(t.length + p.boxDs);
+      const ang = Math.atan2(box.ty, box.tx);
+      const bx = box.x - box.ty * p.side * p.lane;
+      const by = box.y + box.tx * p.side * p.lane;
+      this._decal(bx, by, 64, 40, ang, new THREE.MeshBasicMaterial({ color: 0xffd21a }), 6);
+      this._decal(bx, by, 56, 32, ang, new THREE.MeshBasicMaterial({ color: 0x3a3d46 }), 7);
+      for (const ds of [-p.before + 40, p.boxDs]) {
+        const q = t.pointAt(t.length + ds);
+        const sign = this._label(ds === p.boxDs ? 'PIT STOP' : 'PIT LANE', 110);
+        sign.position.set(q.x - q.ty * p.side * (p.outer + 14), 44, q.y + q.tx * p.side * (p.outer + 14));
+        this.world.add(sign);
+      }
+    }
+    // Bridge: solid sides under the raised road, left open where it spans the road below
+    if (t.bridge) {
+      const b = t.bridge;
+      const down = (i) => -t.hgt[i];
+      for (const side of [-1, 1]) {
+        const o = side * (t.limit + 7);
+        let run = -1;
+        for (let i = b.from; i <= b.to + 1; i++) {
+          const solid = i <= b.to && !b.open[i] && t.hgt[i] > 0.5;
+          if (solid && run < 0) run = i;
+          if (!solid && run >= 0) {
+            add(this._ribbon(run, i, o, down, o, 0, () => 0x8a8f99), 0);
+            run = -1;
+          }
+        }
+      }
+      // Underside of the deck
+      add(this._ribbon(b.from, b.to, -t.limit - 7, -4, t.limit + 7, -4, () => 0x5d616b), 0);
     }
 
     // Start / finish line
@@ -218,11 +261,11 @@ export class Renderer3D {
       }
     });
     const arrowMat = new THREE.MeshBasicMaterial({ map: arrowTex, transparent: true, opacity: 0.22, depthWrite: false });
-    for (const a of t.arrows) this._decal(a.x, a.y, 96, 48, a.angle, arrowMat, 6);
+    for (const a of t.arrows) this._decal(a.x, a.y, 96, 48, a.angle, arrowMat, 6, a.z);
   }
 
   /** A flat rectangle painted on the road: `len` along the heading, `wid` across it. */
-  _decal(x, y, len, wid, angle, material, layer) {
+  _decal(x, y, len, wid, angle, material, layer, h = 0) {
     const m = material.clone();
     m.polygonOffset = true;
     m.polygonOffsetFactor = -layer;
@@ -231,7 +274,7 @@ export class Renderer3D {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(len, wid), m);
     // Lay the plane flat, then turn it to the heading.
     mesh.rotation.set(-Math.PI / 2, -angle, 0, 'YXZ');
-    mesh.position.set(x, 0.95, y);
+    mesh.position.set(x, 0.95 + h, y);
     this.world.add(mesh);
     return mesh;
   }
@@ -370,12 +413,12 @@ export class Renderer3D {
   // --- cars ----------------------------------------------------------------
 
   _buildCar(car) {
-    const col = colorById(car.color);
+    const paint = livery(car.color);
     const design = car.design;
-    const main = new THREE.MeshLambertMaterial({ color: col.hex });
-    const dark = new THREE.MeshLambertMaterial({ color: col.dark });
+    const main = new THREE.MeshLambertMaterial({ color: paint.main });
+    const dark = new THREE.MeshLambertMaterial({ color: paint.dark });
     const carbon = new THREE.MeshLambertMaterial({ color: 0x17181c });
-    const accent = new THREE.MeshLambertMaterial({ color: car.color === 'white' ? 0xe3122b : 0xffffff });
+    const accent = new THREE.MeshLambertMaterial({ color: paint.accent });
     const tyre = new THREE.MeshLambertMaterial({ color: 0x111216 });
     const hubMat = new THREE.MeshLambertMaterial({ color: 0x8b919d });
     const g = new THREE.Group();
@@ -452,7 +495,7 @@ export class Renderer3D {
       c.beginPath();
       c.roundRect(0, 4, 256, 56, 12);
       c.fill();
-      c.fillStyle = col.hex;
+      c.fillStyle = colorById(car.color).hex;
       c.fillRect(14, 16, 14, 32);
       c.fillStyle = '#ffffff';
       c.font = '700 34px "Titillium Web", Arial, sans-serif';
@@ -466,7 +509,7 @@ export class Renderer3D {
     g.add(tag);
 
     this.scene.add(g);
-    return { group: g, wheels, flame, brake, tag, helmet, spin: 0, key: `${car.color}|${car.design}|${car.name}`, faded: false };
+    return { group: g, wheels, flame, brake, tag, helmet, spin: 0, z: car.z || 0, key: `${car.color}|${car.design}|${car.name}`, faded: false };
   }
 
   _disposeCar(entry) {
@@ -497,7 +540,9 @@ export class Renderer3D {
         e = this._buildCar(car);
         this.cars.set(car.id, e);
       }
-      e.group.position.set(car.x, 0, car.y);
+      // Height follows the road (bridges), eased so network updates do not step.
+      e.z += ((car.z || 0) - e.z) * Math.min(1, dt * 14);
+      e.group.position.set(car.x, e.z, car.y);
       e.group.rotation.y = -car.angle;
       e.spin += (car.vf * dt) / 5.3;
       for (const w of e.wheels) {
@@ -582,7 +627,7 @@ export class Renderer3D {
       const p = ps[i];
       const u = p.life / p.max;
       this.pPos[i * 3] = p.x;
-      this.pPos[i * 3 + 1] = p.kind === 'smoke' ? 4 + (1 - u) * 10 : p.kind === 'flame' ? 5.5 : 3 + (1 - u) * 4;
+      this.pPos[i * 3 + 1] = p.z + (p.kind === 'smoke' ? 4 + (1 - u) * 10 : p.kind === 'flame' ? 5.5 : 3 + (1 - u) * 4);
       this.pPos[i * 3 + 2] = p.y;
       const c = i * 4;
       if (p.kind === 'smoke') {
@@ -631,7 +676,7 @@ export class Renderer3D {
         const o = k * 18;
         const v = (at, x, y) => {
           out[o + at] = x;
-          out[o + at + 1] = 1.05;
+          out[o + at + 1] = 1.05 + fx.skidZ[k];
           out[o + at + 2] = y;
         };
         v(0, x1 - nx, y1 - ny);
@@ -669,8 +714,9 @@ export class Renderer3D {
       this.flyDir.x += (p.tx - this.flyDir.x) * k;
       this.flyDir.y += (p.ty - this.flyDir.y) * k;
       const cam = this.camera;
-      cam.position.set(p.x - this.flyDir.x * 240, 135, p.y - this.flyDir.y * 240);
-      cam.lookAt(p.x + this.flyDir.x * 220, 0, p.y + this.flyDir.y * 220);
+      const fh = this.track.hgt[p.idx];
+      cam.position.set(p.x - this.flyDir.x * 240, 135 + fh, p.y - this.flyDir.y * 240);
+      cam.lookAt(p.x + this.flyDir.x * 220, fh, p.y + this.flyDir.y * 220);
       cam.fov = 58;
       cam.updateProjectionMatrix();
       this.gl.render(this.scene, cam);
@@ -689,14 +735,16 @@ export class Renderer3D {
       const shake = v.camera ? v.camera.shake * 0.25 : 0;
       const jx = (Math.random() - 0.5) * shake;
       const jy = (Math.random() - 0.5) * shake;
+      this.camZ += ((car.z || 0) - this.camZ) * Math.min(1, dt * 14);
+      const h = this.camZ;
       if (o.mode === 'cockpit') {
-        cam.position.set(car.x + fx * 4 + jx, 13.5 + jy, car.y + fy * 4);
-        cam.lookAt(car.x + fx * 120, 4, car.y + fy * 120);
+        cam.position.set(car.x + fx * 4 + jx, 13.5 + jy + h, car.y + fy * 4);
+        cam.lookAt(car.x + fx * 120, 4 + h, car.y + fy * 120);
         cam.fov = 66 + speedN * 14;
       } else {
         const dist = 74 + speedN * 26;
-        cam.position.set(car.x - fx * dist + jx, 30 + speedN * 6 + jy, car.y - fy * dist);
-        cam.lookAt(car.x + fx * 70, 8, car.y + fy * 70);
+        cam.position.set(car.x - fx * dist + jx, 30 + speedN * 6 + jy + h, car.y - fy * dist);
+        cam.lookAt(car.x + fx * 70, 8 + h, car.y + fy * 70);
         cam.fov = 60 + speedN * 16 + (car.boosting ? 5 : 0);
       }
       cam.updateProjectionMatrix();

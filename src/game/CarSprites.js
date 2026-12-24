@@ -1,14 +1,11 @@
-import { colorById } from '../utils/Constants.js';
+import { livery } from '../utils/Constants.js';
 
 /**
  * Draw an open-wheel race car, nose pointing along +x, centred on the origin.
  * The car is 46 units long and 22 wide. Original artwork: no real team liveries.
  */
 export function drawCarShape(ctx, colorId, design) {
-  const col = colorById(colorId);
-  const main = col.hex;
-  const dark = col.dark;
-  const accent = colorId === 'white' ? '#e3122b' : '#ffffff';
+  const { main, dark, accent } = livery(colorId);
   const tyre = '#111216';
 
   const rr = (x, y, w, h, r) => {

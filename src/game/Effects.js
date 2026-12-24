@@ -7,6 +7,8 @@ export class Effects {
   constructor() {
     this.particles = [];
     this.skids = new Float32Array(MAX_SKIDS * 4);
+    this.skidZ = new Float32Array(MAX_SKIDS); // road height of each mark
+    this.z = 0;
     this.skidCount = 0;
     this.skidHead = 0;
     this.skidVersion = 0; // bumped whenever the skid list changes
@@ -29,7 +31,7 @@ export class Effects {
 
   spawn(kind, x, y, vx, vy, size, life) {
     if (!this.enabled || this.particles.length >= this.limit) return;
-    this.particles.push({ kind, x, y, vx, vy, size, life, max: life });
+    this.particles.push({ kind, x, y, z: this.z, vx, vy, size, life, max: life });
   }
 
   addSkid(x1, y1, x2, y2) {
@@ -38,6 +40,7 @@ export class Effects {
     this.skids[i + 1] = y1;
     this.skids[i + 2] = x2;
     this.skids[i + 3] = y2;
+    this.skidZ[this.skidHead] = this.z;
     this.skidHead = (this.skidHead + 1) % MAX_SKIDS;
     if (this.skidCount < MAX_SKIDS) this.skidCount++;
     this.skidVersion++;
@@ -46,6 +49,7 @@ export class Effects {
   /** Emit effects for one car for this frame. */
   car(car, dt) {
     if (!this.enabled) return;
+    this.z = car.z || 0; // road height under this car
     const c = Math.cos(car.angle);
     const s = Math.sin(car.angle);
     const rx = car.x - c * 12;

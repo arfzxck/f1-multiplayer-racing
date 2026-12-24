@@ -204,6 +204,8 @@ export class Track {
     this._segment((best - 1 + n) % n, x, y, out);
     this._segment(best, x, y, out);
     out.idx = best;
+    // Signed distance from the centreline: positive is to the right of travel.
+    out.lat = (x - out.cx) * -out.ty + (y - out.cy) * out.tx;
     if (out.s >= this.length) out.s -= this.length;
     if (out.dist > 1e-6) {
       out.nx = (x - out.cx) / out.dist;
@@ -259,6 +261,96 @@ export class Track {
     };
   }
 
+  /** Raised stretch of road that crosses over another part of the lap. */
+  _buildBridge(br) {
+    this.hgt = new Float32Array(this.n);
+    this.bridge = null;
+    if (!br) return;
+    const from = this.nearest(br.from.x, br.from.y).idx;
+    const to = this.nearest(br.to.x, br.to.y).idx;
+    const total = this.cum[to] - this.cum[from];
+    // Samples of the deck that hang over the road below get no supporting wall.
+    const open = new Uint8Array(this.n);
+    const reach = this.limit + 30;
+    for (let i = from; i <= to; i++) {
+      const d = this.cum[i] - this.cum[from];
+      const u = clamp(Math.min(d, total - d) / br.ramp, 0, 1);
+      this.hgt[i] = br.height * u * u * (3 - 2 * u);
+      for (let j = 0; j < this.n; j += 2) {
+        if (j > from - 80 && j < to + 80) continue;
+        if (Math.hypot(this.px[i] - this.px[j], this.py[i] - this.py[j]) < reach) {
+          open[i] = 1;
+          break;
+        }
+      }
+    }
+    this.bridge = { from, to, open, cross: br.cross };
+  }
+
+  /**
+   * Pit lane: a strip beside the start straight, on one side of the road. It runs from
+   * `before` units ahead of the line to `after` units past it. pitF is 1 beside the
+   * lane and fades to 0 over a short taper where the wall moves in and out.
+   */
+  _buildPit(p) {
+    this.pitF = new Float32Array(this.n);
+    this.pit = null;
+    this.maxLimit = this.limit;
+    if (!p) return;
+    const L = this.length;
+    const TAPER = 80;
+    let fromIdx = -1;
+    let toIdx = -1;
+    for (let i = 0; i < this.n; i++) {
+      const ds = this.cum[i] > L / 2 ? this.cum[i] - L : this.cum[i];
+      const f = clamp(Math.min(ds + p.before + TAPER, p.after + TAPER - ds) / TAPER, 0, 1);
+      this.pitF[i] = f;
+      if (f > 0 && ds < 0 && fromIdx < 0) fromIdx = i;
+      if (f > 0 && ds >= 0) toIdx = i;
+    }
+    this.pit = {
+      side: p.side,
+      outer: p.outer,
+      before: p.before,
+      after: p.after,
+      lane: (this.half + p.outer) / 2 + 2, // centre of the lane, measured from the centreline
+      boxDs: -p.before + 520, // where the car stops, relative to the line
+      fromIdx,
+      toIdx: toIdx + this.n,
+    };
+    this.maxLimit = Math.max(this.limit, p.outer);
+  }
+
+  /** Distance along the lap relative to the start line: negative before it, positive after. */
+  lineDs(s) {
+    return s > this.length / 2 ? s - this.length : s;
+  }
+
+  /** Barrier distance on one side (1 right, -1 left) at a centreline sample. */
+  limitIdx(i, side) {
+    const p = this.pit;
+    if (!p || side !== p.side) return this.limit;
+    return this.limit + (p.outer - this.limit) * this.pitF[i];
+  }
+
+  /** Barrier distance for a position returned by nearest(). */
+  limitAt(near) {
+    return this.limitIdx(near.idx, near.lat >= 0 ? 1 : -1);
+  }
+
+  /** True on the pit lane tarmac. */
+  onPitLane(near) {
+    const p = this.pit;
+    return !!p && this.pitF[near.idx] >= 1 && near.lat * p.side > this.half - 2;
+  }
+
+  /** Sideways position of the pit lane line a car follows, at lineDs distance ds. */
+  pitOffset(ds) {
+    const p = this.pit;
+    const u = clamp(Math.min(ds + p.before - 20, p.after - 20 - ds) / 250, 0, 1);
+    return p.side * p.lane * u * u * (3 - 2 * u);
+  }
+
   _buildDecor() {
     const def = this.def;
     const rnd = mulberry32(20261224);
@@ -271,6 +363,8 @@ export class Track {
     if (def.tunnel) {
       this.tunnel = { from: this.nearest(def.tunnel.from.x, def.tunnel.from.y).idx, to: this.nearest(def.tunnel.to.x, def.tunnel.to.y).idx };
     }
+    this._buildBridge(def.bridge);
+    this._buildPit(def.pit);
     this.trees = [];
     const b = this.bounds;
     const tmp = {};
@@ -291,7 +385,7 @@ export class Track {
     for (let s = 500; s < this.length - 300; s += 640) {
       const p = this.pointAt(s);
       if (Math.abs(this.curv[p.idx]) > 0) continue;
-      this.arrows.push({ x: p.x, y: p.y, angle: Math.atan2(p.ty, p.tx) });
+      this.arrows.push({ x: p.x, y: p.y, z: this.hgt[p.idx], angle: Math.atan2(p.ty, p.tx) });
     }
   }
 }

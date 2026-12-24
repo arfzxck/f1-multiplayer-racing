@@ -1,56 +1,58 @@
 // Circuit definitions. No DOM access here: this file is also loaded by the Node tests.
 //
-// A circuit is a closed polygon driven clockwise. Each vertex is a corner rounded with
+// A circuit is a closed polygon. Each vertex is a corner rounded with
 // radius r, which gives true straights joined by circular arcs. The start/finish line
 // lies on the edge from the first vertex to the second.
 //
-// Kestrel Ring is an invented circuit. Sepang and Monaco are hand-drawn approximations
-// that follow the corner sequence and overall shape of the real places; they are not
+// Suzuka, Sepang and Monaco are hand-drawn approximations that follow the corner sequence and overall shape of the real places; they are not
 // surveyed copies and carry no official branding.
 
 const NAMES = ['ARIF', 'BECKY BEK GONZALEZ', 'MADNO', 'ZANCOOL', 'YEOP US', 'FAIRUZ HOSNI'];
 
 export const TRACKS = [
   {
-    id: 'kestrel',
-    name: 'Kestrel Ring',
-    blurb: 'Flowing, wide, forgiving',
+    id: 'suzuka',
+    name: 'Suzuka',
+    blurb: 'Figure of eight with a bridge',
     half: 80,
     runoff: 70,
-    start: { x: 2300, y: 600 },
+    start: { x: 4400, y: 900 },
     verts: [
-      { x: 700, y: 600, r: 300 },
-      { x: 4600, y: 600, r: 280 },
-      { x: 4400, y: 1500, r: 200 },
-      { x: 3700, y: 1500, r: 170 },
-      { x: 3700, y: 2200, r: 200 },
-      { x: 4800, y: 2200, r: 180 },
-      { x: 4800, y: 3200, r: 180 },
-      { x: 4440, y: 3200, r: 180 },
-      { x: 4440, y: 2640, r: 150 },
-      { x: 3100, y: 2640, r: 220 },
-      { x: 2500, y: 3300, r: 220 },
-      { x: 1000, y: 3300, r: 260 },
-      { x: 1000, y: 2300, r: 180 },
-      { x: 2000, y: 2300, r: 170 },
-      { x: 2000, y: 1500, r: 200 },
-      { x: 700, y: 1300, r: 200 },
+      { x: 3220, y: 900, r: 200 }, // last corner
+      { x: 6300, y: 900, r: 330 }, // turn 1
+      { x: 6300, y: 1560, r: 250 }, // turn 2
+      { x: 5650, y: 1560, r: 220 }, // the esses
+      { x: 5200, y: 1880, r: 220 },
+      { x: 4750, y: 1640, r: 220 },
+      { x: 4300, y: 1900, r: 220 },
+      { x: 3600, y: 1820, r: 500 }, // long left
+      { x: 2900, y: 2420, r: 180 }, // two rights before the underpass
+      { x: 2500, y: 2420, r: 150 },
+      { x: 2500, y: 1450, r: 150 }, // hairpin
+      { x: 1500, y: 1300, r: 600 }, // long right kink
+      { x: 650, y: 1000, r: 250 }, // spoon
+      { x: 650, y: 2000, r: 260 },
+      { x: 3100, y: 2000, r: 320 }, // fast left after the bridge
+      { x: 3100, y: 1500, r: 90 }, // chicane
+      { x: 3220, y: 1370, r: 90 },
     ],
-    theme: { ground: '#226a2d', verge: 0x2f8a3d, trees: 320 },
+    // The back straight crosses over the lap on a bridge
+    bridge: { from: { x: 1950, y: 2000 }, to: { x: 3006, y: 1906 }, cross: { x: 2500, y: 2000 }, ramp: 380, height: 62 },
+    pit: { side: 1, before: 900, after: 400, outer: 150 },
+    theme: { ground: '#226a2d', verge: 0x2f8a3d, trees: 380 },
     grandstands: [
-      { x: 1300, y: 300, w: 700, h: 110, label: NAMES[0] },
-      { x: 2080, y: 300, w: 700, h: 110, label: NAMES[1] },
-      { x: 2860, y: 300, w: 700, h: 110, label: NAMES[2] },
-      { x: 5010, y: 2500, w: 110, h: 620, label: NAMES[3] },
-      { x: 1400, y: 3510, w: 760, h: 100, label: NAMES[4] },
-      { x: 5010, y: 700, w: 110, h: 560, label: NAMES[5] },
+      { x: 3500, y: 620, w: 700, h: 110, label: NAMES[0] },
+      { x: 4250, y: 620, w: 700, h: 110, label: NAMES[1] },
+      { x: 5000, y: 620, w: 700, h: 110, label: NAMES[2] },
+      { x: 6480, y: 950, w: 110, h: 560, label: NAMES[3] },
+      { x: 2600, y: 2600, w: 600, h: 100, label: NAMES[4] },
+      { x: 330, y: 1250, w: 110, h: 560, label: NAMES[5] },
     ],
     buildings: [
-      { x: 1500, y: 800, w: 1900, h: 120, kind: 'pit' },
-      { x: 2500, y: 1650, w: 520, h: 300 },
-      { x: 3120, y: 1720, w: 260, h: 180 },
+      { x: 3600, y: 1065, w: 1200, h: 100, kind: 'pit' },
+      { x: 3800, y: 1250, w: 500, h: 110 },
     ],
-    lakes: [{ x: 2780, y: 1250, rx: 430, ry: 170 }],
+    lakes: [{ x: 1500, y: 1650, rx: 380, ry: 120 }],
     water: [],
   },
   {
@@ -59,7 +61,8 @@ export const TRACKS = [
     blurb: 'Two long straights, one big hairpin',
     half: 80,
     runoff: 70,
-    start: { x: 3000, y: 2100 },
+    start: { x: 2600, y: 2100 },
+    pit: { side: 1, before: 1000, after: 400, outer: 150 },
     verts: [
       { x: 4000, y: 2100, r: 230 }, // final hairpin, exit
       { x: 1100, y: 2100, r: 150 }, // turn 1
@@ -102,6 +105,7 @@ export const TRACKS = [
     half: 60,
     runoff: 16,
     start: { x: 2000, y: 1000 },
+    pit: { side: 1, before: 1000, after: 400, outer: 125 },
     verts: [
       { x: 700, y: 1000, r: 110 }, // last corner
       { x: 3800, y: 1000, r: 110 }, // first corner
