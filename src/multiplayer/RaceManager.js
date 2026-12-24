@@ -329,8 +329,9 @@ export class RaceManager extends Emitter {
 
     if (st.phase === 'none') {
       if (!this.canPit) return null; // already stopped, or on the final lap: the pit lane is closed to me
-      // Only take over while there is still room to reach the entry road; a later request waits a lap.
-      const approaching = ds >= -p.before - PIT.APPROACH && ds < -p.before - 80 && me.tracker.crossings >= 1;
+      // Only take over while there is still room to slow down for the entry road; a later request waits a lap.
+      const room = 30 + Math.max(0, car.speed * car.speed - PIT.ENTRY_SPEED * PIT.ENTRY_SPEED) / (2 * PIT.ENTRY_BRAKE);
+      const approaching = ds >= -p.before - PIT.APPROACH && ds < -p.before - room && me.tracker.crossings >= 1;
       const droveIn = tr.onPitLane(car.near) && ds < p.boxDs - 30;
       if (!droveIn && !((st.request || this.mustPit) && approaching)) return null;
       st.phase = 'in';
@@ -355,7 +356,7 @@ export class RaceManager extends Emitter {
     const da = wrapAngle(Math.atan2(q.y + q.tx * off - car.y, q.x - q.ty * off - car.x) - car.angle);
     let target = PIT.SPEED;
     if (st.phase === 'in') {
-      if (ds > -p.before + p.turn + 30 && ds < p.after && !tr.onPitLane(car.near)) {
+      if (ds < p.after && tr.pitAt(ds, this._pitQ || (this._pitQ = {})).split && !tr.onPitLane(car.near)) {
         // Missed the entry and ended up on the track side of the pit wall: give the car
         // back and try again next lap. A forced stop that was missed is still owed.
         if (this.mustPit) st.owed = true;
@@ -373,6 +374,8 @@ export class RaceManager extends Emitter {
         return { throttle: 0, brake: 1, steer: 0, handbrake: false, boost: false };
       }
       if (ds < p.slowDs) target = Math.sqrt(PIT.SPEED * PIT.SPEED + 2 * 600 * (p.slowDs - ds)); // slow down for the speed limit line
+      // Slow enough at the start of the entry road to turn in from anywhere on the track.
+      target = Math.min(target, Math.sqrt(PIT.ENTRY_SPEED * PIT.ENTRY_SPEED + 2 * PIT.ENTRY_BRAKE * Math.max(0, -p.before - ds)));
       target = Math.min(target, Math.max(14, Math.sqrt(2 * 300 * Math.max(0, toBox - 3))));
     } else if (ds > p.after - 10 && ds < p.after + 400) {
       st.phase = 'none';

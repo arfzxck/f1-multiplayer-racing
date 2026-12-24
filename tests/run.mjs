@@ -799,6 +799,46 @@ await test('the car does not take over when the stop is asked for too late to re
   assert.equal(stops, 1);
   assert.equal(stopLap, 2, 'stopped a lap later');
 });
+for (const def of TRACKS) {
+  await test(`${def.name}: the autopilot reaches the pit road from the far side of the track at full speed`, () => {
+    for (const v0 of [300, 520, 680, 820]) {
+      const t = new Track(def.id);
+      const race = new RaceManager(t);
+      let now = 6_000_000;
+      race.clock = () => now;
+      const phases = [];
+      race.on('pit', (st) => phases.push(st.phase));
+      race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 3, def.id, 'hard');
+      for (let i = 0; i < 400; i++) {
+        now += TICK;
+        race.update();
+      }
+      assert.equal(race.phase, 'racing');
+      const p = t.pit;
+      const me = race.me;
+      me.tracker.crossings = 1;
+      // Latest moment the car may take over, on the far edge of the asphalt, flat out.
+      const room = 40 + Math.max(0, v0 * v0 - PIT.ENTRY_SPEED ** 2) / (2 * PIT.ENTRY_BRAKE);
+      assert.ok(room < PIT.APPROACH, 'a forced stop always has room');
+      const q = t.pointAt(t.length - p.before - room);
+      const lat = -p.side * (t.half - 14);
+      me.car.x = q.x - q.ty * lat;
+      me.car.y = q.y + q.tx * lat;
+      me.car.angle = Math.atan2(q.ty, q.tx);
+      me.car.vx = q.tx * v0;
+      me.car.vy = q.ty * v0;
+      me.car.hint = q.idx;
+      race.requestPit(true);
+      for (let i = 0; i < 60 * 12 && race.pit.phase !== 'stopped'; i++) {
+        now += TICK;
+        race.input = { throttle: 1, brake: 0, steer: 0, handbrake: false, boost: false };
+        race.update();
+      }
+      assert.equal(race.pit.phase, 'stopped', `reached the box from ${v0} (phases ${phases.join(',')})`);
+      assert.ok(t.onPitLane(me.car.near), 'standing on the pit road');
+    }
+  });
+}
 await test('a hard race is at least two laps', () => {
   const t = new Track('suzuka');
   const race = new RaceManager(t);
