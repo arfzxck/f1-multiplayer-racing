@@ -1,3 +1,4 @@
+import { buildMapPicker } from './MapPicker.js';
 import { LAP_OPTIONS, MAX_PLAYERS, MIN_PLAYERS, colorById } from '../utils/Constants.js';
 import { escapeHtml } from '../utils/Helpers.js';
 import { paintCarPreview } from '../game/CarSprites.js';
@@ -32,6 +33,13 @@ export function initLobby(app) {
     },
   );
 
+  const renderMap = buildMapPicker(
+    $('#map-picker'),
+    () => room()?.map,
+    () => !!room()?.isHost,
+    (id) => room()?.setMap(id),
+  );
+
   const lapsRoot = $('#laps-picker');
   const renderLaps = () => {
     const r = room();
@@ -49,6 +57,8 @@ export function initLobby(app) {
       lapsRoot.appendChild(b);
     }
     $('#laps-note').textContent = r.isHost ? '' : '(set by host)';
+    $('#map-note').textContent = r.isHost ? '' : '(set by host)';
+    renderMap();
   };
 
   $('#btn-ready').addEventListener('click', () => {

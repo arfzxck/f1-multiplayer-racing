@@ -1,6 +1,6 @@
 # F1 Multiplayer Racing
 
-A 3D arcade racing game for the browser. Up to 6 players race each other in real time on one circuit. One player creates a room, shares the 6-character code, and everyone else joins with it.
+A 3D arcade racing game for the browser. Up to 6 players race each other in real time on a choice of three circuits. One player creates a room, shares the 6-character code, and everyone else joins with it.
 
 **Play:** https://arfzxck.github.io/f1-multiplayer-racing/
 
@@ -20,6 +20,18 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 | Boost | Shift | BOOST |
 | Change camera (chase, cockpit) | C | Camera button |
 | Leave the race | Esc | X button |
+
+## Circuits
+
+| Circuit | Character |
+| --- | --- |
+| Kestrel Ring | Invented circuit: wide, flowing, forgiving |
+| Sepang | Two long straights joined by a big hairpin, fast sweepers |
+| Monaco | Narrow streets with walls right at the kerb, a tight hairpin and a tunnel |
+
+Pick a circuit on the main menu for practice. In a room the host picks it in the lobby and everyone races on it; a room you create starts on your menu choice.
+
+Sepang and Monaco are hand-drawn approximations that follow the corner sequence and overall shape of the real places. They are not surveyed copies and use no official branding. Circuits are defined in `src/game/Tracks.js` as a list of corner points, so adding another is a matter of adding one entry (`npm test` checks that a new layout closes, never touches itself and can be lapped).
 
 ## Camera views
 

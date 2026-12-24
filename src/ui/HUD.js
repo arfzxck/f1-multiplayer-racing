@@ -36,17 +36,23 @@ export function initHUD(app) {
   el.map.width = MW * mdpr;
   el.map.height = MH * mdpr;
   const mctx = el.map.getContext('2d');
-  const b = track.bounds;
-  const pad = 190;
-  const mscale = Math.min(MW / (b.maxX - b.minX - 2 * pad), MH / (b.maxY - b.minY - 2 * pad));
-  const mox = (MW - (b.maxX - b.minX - 2 * pad) * mscale) / 2 - (b.minX + pad) * mscale;
-  const moy = (MH - (b.maxY - b.minY - 2 * pad) * mscale) / 2 - (b.minY + pad) * mscale;
   const outline = document.createElement('canvas');
   outline.width = el.map.width;
   outline.height = el.map.height;
-  {
+  let mscale = 1;
+  let mox = 0;
+  let moy = 0;
+  let mapVersion = -1;
+  const drawOutline = () => {
+    mapVersion = track.version;
+    const b = track.bounds;
+    const pad = track.limit + 40;
+    mscale = Math.min(MW / (b.maxX - b.minX - 2 * pad), MH / (b.maxY - b.minY - 2 * pad));
+    mox = (MW - (b.maxX - b.minX - 2 * pad) * mscale) / 2 - (b.minX + pad) * mscale;
+    moy = (MH - (b.maxY - b.minY - 2 * pad) * mscale) / 2 - (b.minY + pad) * mscale;
     const c = outline.getContext('2d');
     c.setTransform(mdpr, 0, 0, mdpr, 0, 0);
+    c.clearRect(0, 0, MW, MH);
     c.beginPath();
     for (let i = 0; i < track.n; i += 2) c.lineTo(track.px[i] * mscale + mox, track.py[i] * mscale + moy);
     c.closePath();
@@ -57,10 +63,16 @@ export function initHUD(app) {
     c.strokeStyle = '#23252b';
     c.lineWidth = 3.6;
     c.stroke();
+    // Start line, drawn across the road
     const s = track.pointAt(0);
-    c.fillStyle = '#e3122b';
-    c.fillRect(s.x * mscale + mox - 1.5, s.y * mscale + moy - 6, 3, 12);
-  }
+    c.strokeStyle = '#e3122b';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(s.x * mscale + mox + s.ty * 6, s.y * mscale + moy - s.tx * 6);
+    c.lineTo(s.x * mscale + mox - s.ty * 6, s.y * mscale + moy + s.tx * 6);
+    c.stroke();
+  };
+  drawOutline();
 
   let boardTimer = 0;
   let bannerTimer = null;
@@ -175,6 +187,7 @@ export function initHUD(app) {
     // Minimap
     mctx.setTransform(1, 0, 0, 1, 0, 0);
     mctx.clearRect(0, 0, el.map.width, el.map.height);
+    if (mapVersion !== track.version) drawOutline();
     mctx.drawImage(outline, 0, 0);
     mctx.setTransform(mdpr, 0, 0, mdpr, 0, 0);
     for (const e of race.entries.values()) {

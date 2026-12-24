@@ -4,6 +4,7 @@ import { Car } from '../game/Car.js';
 import { stepCar } from '../game/Physics.js';
 import { resolveCarCar } from '../game/Collision.js';
 import { LapTracker } from '../game/LapManager.js';
+import { TRACK_IDS } from '../game/Tracks.js';
 import { SnapshotBuffer, decodeState, encodeState } from './NetworkSync.js';
 
 const FIXED_MS = PHYS.FIXED_DT * 1000;
@@ -70,19 +71,19 @@ export class RaceManager extends Emitter {
   // --- starting -----------------------------------------------------------
 
   /** Host only: announce a race for these players. */
-  hostStart(players, laps) {
+  hostStart(players, laps, map = this.track.id) {
     if (!this.room || !this.room.isHost || this.active) return false;
     const grid = shuffle(players.slice(0, MAX_PLAYERS)).map((p) => ({ id: p.id, name: p.name, color: p.color, design: p.design }));
-    const msg = { r: randomId(5), laps, at: Math.round(this.clock() + RACE.COUNTDOWN_MS), grid };
+    const msg = { r: randomId(5), laps, map, at: Math.round(this.clock() + RACE.COUNTDOWN_MS), grid };
     this.room.send('start', msg);
     this._begin(msg, msg.at, this.room.id);
     return true;
   }
 
   /** Practice: one car, no network. */
-  startSolo(profile, laps) {
+  startSolo(profile, laps, map = this.track.id) {
     const id = 'solo';
-    const msg = { r: randomId(5), laps, grid: [{ id, name: profile.name, color: profile.color, design: profile.design }] };
+    const msg = { r: randomId(5), laps, map, grid: [{ id, name: profile.name, color: profile.color, design: profile.design }] };
     this._begin(msg, this.clock() + 4200, id);
   }
 
@@ -105,6 +106,8 @@ export class RaceManager extends Emitter {
   _begin(msg, localStart, myId) {
     this.raceId = msg.r;
     this.laps = LAP_OPTIONS.includes(msg.laps) ? msg.laps : 3;
+    // Everyone races on the circuit the host announced.
+    if (TRACK_IDS.includes(msg.map) && msg.map !== this.track.id) this.track.load(msg.map);
     this.localStart = localStart;
     this.phase = 'countdown';
     this.results = null;

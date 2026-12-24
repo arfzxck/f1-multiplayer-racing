@@ -1,3 +1,4 @@
+import { DEFAULT_TRACK, TRACK_IDS } from '../game/Tracks.js';
 import { COLOR_IDS, DESIGN_IDS } from './Constants.js';
 import { clamp } from './Helpers.js';
 
@@ -30,6 +31,7 @@ export function loadSettings() {
     sensitivity: num(s.sensitivity, 1, 0.5, 1.6),
     fullscreen: s.fullscreen === true,
     camera: s.camera === 'cockpit' ? 'cockpit' : 'chase',
+    map: TRACK_IDS.includes(s.map) ? s.map : DEFAULT_TRACK,
   };
 }
 export const saveSettings = (s) => write(SETTINGS_KEY, s);

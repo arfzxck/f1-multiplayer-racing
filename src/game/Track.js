@@ -1,41 +1,36 @@
 import { TRACK } from '../utils/Constants.js';
+import { trackDef } from './Tracks.js';
 import { clamp, mulberry32 } from '../utils/Helpers.js';
-
-// "Kestrel Ring": an original fictional circuit, run clockwise.
-// Each vertex is a corner of a polygon; the corner is rounded with the given radius,
-// which gives true straights joined by circular arcs.
-const VERTS = [
-  { x: 700, y: 600, r: 300, name: 'Falcon Sweep' },
-  { x: 4600, y: 600, r: 280, name: 'Turn 1' },
-  { x: 4400, y: 1500, r: 200, name: 'Anvil' },
-  { x: 3700, y: 1500, r: 170, name: 'Switchback' },
-  { x: 3700, y: 2200, r: 200, name: 'Quarry' },
-  { x: 4800, y: 2200, r: 180, name: 'Harbour' },
-  { x: 4800, y: 3200, r: 180, name: 'Needle Hairpin' },
-  { x: 4440, y: 3200, r: 180, name: 'Needle Hairpin' },
-  { x: 4440, y: 2640, r: 150, name: 'Latch' },
-  { x: 3100, y: 2640, r: 220, name: 'Dive' },
-  { x: 2500, y: 3300, r: 220, name: 'Dive Exit' },
-  { x: 1000, y: 3300, r: 260, name: 'Long Left' },
-  { x: 1000, y: 2300, r: 180, name: 'Infield 1' },
-  { x: 2000, y: 2300, r: 170, name: 'Infield 2' },
-  { x: 2000, y: 1500, r: 200, name: 'Crest' },
-  { x: 700, y: 1300, r: 200, name: 'Gate' },
-];
 
 const LOCAL_WINDOW = 45; // samples searched around the previous position
 
 export class Track {
-  constructor() {
-    this.name = 'Kestrel Ring';
-    this.half = TRACK.HALF_WIDTH;
-    this.limit = TRACK.HALF_WIDTH + TRACK.RUNOFF;
+  constructor(id) {
     this.sectors = TRACK.SECTORS;
+    this.version = 0;
+    this.load(id);
+  }
+
+  /**
+   * Switch to another circuit in place, so everything holding this object keeps working.
+   * `version` changes each time; views compare it to know when to redraw.
+   */
+  load(id) {
+    const def = trackDef(id);
+    this.def = def;
+    this.id = def.id;
+    this.name = def.name;
+    this.half = def.half;
+    this.limit = def.half + def.runoff;
+    this.theme = def.theme;
     this._build();
     this._buildDecor();
+    this.version++;
+    return this;
   }
 
   _build() {
+    const VERTS = this.def.verts;
     const n = VERTS.length;
     const corners = VERTS.map((cur, i) => {
       const prev = VERTS[(i - 1 + n) % n];
@@ -90,8 +85,8 @@ export class Track {
     };
 
     // Sampling starts on the start/finish line so that s = 0 is the line.
-    const sx = TRACK.START_X;
-    const sy = VERTS[0].y;
+    const sx = this.def.start.x;
+    const sy = this.def.start.y;
     line(sx, sy, corners[1].ax, corners[1].ay);
     for (let i = 1; i <= n; i++) {
       const c = corners[i % n];
@@ -254,7 +249,7 @@ export class Track {
     const back = 110 + i * 62;
     const s = this.length - back;
     const p = this.pointAt(s);
-    const lat = (i % 2 === 0 ? -1 : 1) * 38;
+    const lat = (i % 2 === 0 ? -1 : 1) * Math.min(38, this.half * 0.5);
     return {
       x: p.x - p.ty * lat,
       y: p.y + p.tx * lat,
@@ -265,33 +260,30 @@ export class Track {
   }
 
   _buildDecor() {
+    const def = this.def;
     const rnd = mulberry32(20261224);
-    this.grandstands = [
-      { x: 1300, y: 300, w: 700, h: 110, label: 'ARIF' },
-      { x: 2080, y: 300, w: 700, h: 110, label: 'BECKY BEK GONZALEZ' },
-      { x: 2860, y: 300, w: 700, h: 110, label: 'MADNO' },
-      { x: 5010, y: 2500, w: 110, h: 620, label: 'ZANCOOL', vertical: true },
-      { x: 1400, y: 3510, w: 760, h: 100, label: 'YEOP US' },
-      { x: 5010, y: 700, w: 110, h: 560, label: 'FAIRUZ HOSNI', vertical: true },
-    ];
-    this.buildings = [
-      { x: 1500, y: 800, w: 1900, h: 120, kind: 'pit' },
-      { x: 2500, y: 1650, w: 520, h: 300, kind: 'paddock' },
-      { x: 3120, y: 1720, w: 260, h: 180, kind: 'paddock' },
-    ];
-    this.lake = { x: 2780, y: 1250, rx: 430, ry: 170 };
+    this.grandstands = def.grandstands;
+    this.buildings = def.buildings;
+    this.lakes = def.lakes;
+    this.water = def.water;
+    // Roofed stretch, as a range of centreline samples
+    this.tunnel = null;
+    if (def.tunnel) {
+      this.tunnel = { from: this.nearest(def.tunnel.from.x, def.tunnel.from.y).idx, to: this.nearest(def.tunnel.to.x, def.tunnel.to.y).idx };
+    }
     this.trees = [];
     const b = this.bounds;
     const tmp = {};
     const inRect = (x, y, r, pad) => x > r.x - pad && x < r.x + r.w + pad && y > r.y - pad && y < r.y + r.h + pad;
-    for (let k = 0; k < 900 && this.trees.length < 320; k++) {
+    const want = this.theme.trees;
+    for (let k = 0; k < want * 3 && this.trees.length < want; k++) {
       const x = b.minX + rnd() * (b.maxX - b.minX);
       const y = b.minY + rnd() * (b.maxY - b.minY);
       if (this.nearest(x, y, -1, tmp).dist < this.limit + 75) continue;
       if (this.grandstands.some((r) => inRect(x, y, r, 50))) continue;
       if (this.buildings.some((r) => inRect(x, y, r, 50))) continue;
-      const l = this.lake;
-      if (((x - l.x) / (l.rx + 50)) ** 2 + ((y - l.y) / (l.ry + 50)) ** 2 < 1) continue;
+      if (this.water.some((r) => inRect(x, y, r, 40))) continue;
+      if (this.lakes.some((l) => ((x - l.x) / (l.rx + 50)) ** 2 + ((y - l.y) / (l.ry + 50)) ** 2 < 1)) continue;
       this.trees.push({ x, y, r: 20 + rnd() * 20, tone: rnd() });
     }
     // Direction arrows painted on the straights.
@@ -303,5 +295,3 @@ export class Track {
     }
   }
 }
-
-export const TRACK_VERTS = VERTS;

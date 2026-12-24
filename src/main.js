@@ -5,7 +5,7 @@ import './styles/game.css';
 
 import { MIN_PLAYERS } from './utils/Constants.js';
 import { formatTime } from './utils/Helpers.js';
-import { loadPlayerId, loadProfile, loadSettings, storePlayerId } from './utils/Storage.js';
+import { loadPlayerId, loadProfile, loadSettings, saveSettings, storePlayerId } from './utils/Storage.js';
 import { Track } from './game/Track.js';
 import { Input } from './game/Input.js';
 import { GameEngine } from './game/GameEngine.js';
@@ -21,12 +21,12 @@ import { initLobby } from './ui/Lobby.js';
 import { initHUD } from './ui/HUD.js';
 import { initResults } from './ui/Results.js';
 import { initSettings } from './ui/Settings.js';
+import { buildMapPicker } from './ui/MapPicker.js';
 
 const params = new URLSearchParams(location.search);
 const localMode = params.get('local') === '1';
 
 const app = {
-  track: new Track(),
   settings: loadSettings(),
   profile: loadProfile(),
   room: null,
@@ -35,6 +35,7 @@ const app = {
   backend: localMode ? 'local' : isSupabaseConfigured() ? 'supabase' : null,
   touch: window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window,
 };
+app.track = new Track(app.settings.map);
 app.audio = new AudioManager(app.settings);
 app.input = new Input();
 app.race = new RaceManager(app.track);
@@ -129,6 +130,29 @@ const setRoomInUrl = (code) => {
   history.replaceState(null, '', u.toString());
 };
 
+// The circuit on screen: the room's choice while in a room, otherwise my own.
+// A race in progress keeps its circuit; the next race start sets it for everyone.
+app.syncTrack = () => {
+  if (app.engine.mode !== 'race') {
+    const id = app.room ? app.room.map : app.settings.map;
+    if (app.track.id !== id) app.track.load(id);
+  }
+  $('#menu-track').textContent = app.track.name;
+  renderMenuMap();
+};
+const renderMenuMap = buildMapPicker(
+  $('#menu-map'),
+  () => app.settings.map,
+  () => true,
+  (id) => {
+    app.audio.play('click');
+    app.settings.map = id;
+    saveSettings(app.settings);
+    app.syncTrack();
+  },
+);
+app.syncTrack();
+
 app.connectRoom = async (kind, code) => {
   if (!app.backend) {
     showSetupHelp();
@@ -140,7 +164,7 @@ app.connectRoom = async (kind, code) => {
     playerId = id;
     storePlayerId(id);
   });
-  if (kind === 'create') await room.create(app.profile);
+  if (kind === 'create') await room.create({ ...app.profile, map: app.settings.map });
   else await room.join(code, app.profile);
 
   app.room = room;
@@ -154,6 +178,10 @@ app.connectRoom = async (kind, code) => {
   };
   room.on('players', refresh);
   room.on('laps', refresh);
+  room.on('map', () => {
+    app.syncTrack();
+    refresh();
+  });
   room.on('joined', (p) => p.id !== room.id && room.players.length > 1 && toast(`${p.name} joined`, 'good'));
   room.on('left', (p) => toast(`${p.name} left the room`));
   room.on('host', (id, prev) => {
@@ -169,12 +197,14 @@ app.connectRoom = async (kind, code) => {
     app.race.abort();
     app.race.detachRoom();
     app.room = null;
+    app.syncTrack();
     setRoomInUrl(null);
     showScreen('menu');
     toast('That room just filled up.');
   });
 
   setRoomInUrl(room.code);
+  app.syncTrack();
   showScreen('lobby');
   lobby.render();
   if (kind === 'create' && app.backend === 'supabase') saveRoom(room.code, room.me.name, room.laps);
@@ -190,6 +220,7 @@ app.leaveRoom = (toMenu = true) => {
   app.audio.setEngine(false);
   app.input.enabled = false;
   app.engine.mode = 'attract';
+  app.syncTrack();
   setRoomInUrl(null);
   if (toMenu) showScreen('menu');
 };
@@ -200,7 +231,7 @@ app.hostStart = () => {
   if (raceInProgress(room.players)) return toast('A race is still running.');
   const grid = gridCandidates(room.players);
   if (grid.length < MIN_PLAYERS) return toast('At least 2 drivers must be ready.');
-  app.race.hostStart(grid, room.laps);
+  app.race.hostStart(grid, room.laps, room.map);
 };
 
 app.rematch = () => {
@@ -221,6 +252,7 @@ app.backToLobby = () => {
   if (!app.room) return;
   app.room.setStatus('lobby', false);
   app.engine.mode = 'attract';
+  app.syncTrack();
   showScreen('lobby');
   lobby.render();
 };
@@ -230,7 +262,7 @@ app.startPractice = () => {
   if (app.room) app.leaveRoom(false);
   app.solo = true;
   const name = app.profile.name.trim() || 'You';
-  app.race.startSolo({ ...app.profile, name }, 3);
+  app.race.startSolo({ ...app.profile, name }, 3, app.settings.map);
 };
 
 // ---------------------------------------------------------------------------

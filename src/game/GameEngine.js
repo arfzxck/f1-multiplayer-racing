@@ -85,6 +85,11 @@ export class GameEngine {
     this.time += dt;
     const { app, view, camera, renderer } = this;
     if (!renderer) return;
+    if (renderer.trackVersion !== this.track.version) {
+      renderer.setTrack(this.track);
+      this.effects.clear();
+      this.attractS = 0;
+    }
     let fly = null;
     const race = app.race;
     app.room?.update();

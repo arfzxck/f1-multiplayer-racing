@@ -28,9 +28,6 @@ export const DESIGN_IDS = DESIGNS.map((d) => d.id);
 
 // World units are pixels. A car is 46 units long (~5.6 m), so 1 m is about 8 units.
 export const TRACK = {
-  HALF_WIDTH: 80, // asphalt half width
-  RUNOFF: 70, // grass between asphalt edge and the barrier
-  START_X: 2300, // start/finish line position on the main straight
   SECTORS: 24, // timing sectors used for lap validation
   SAMPLE_STEP: 10,
 };

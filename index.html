@@ -20,7 +20,7 @@
       <section id="screen-menu" class="screen active">
         <div class="menu-wrap">
           <div class="menu-left">
-            <p class="eyebrow"><span class="dot"></span> Kestrel Ring &middot; 6-player online</p>
+            <p class="eyebrow"><span class="dot"></span> <span id="menu-track">Kestrel Ring</span> &middot; 6-player online</p>
             <h1 class="title">F1 <em>Multiplayer</em><br />Racing</h1>
             <p class="tagline">Be the first to cross the finish line.</p>
             <nav class="menu-nav">
@@ -35,6 +35,10 @@
                 <button class="btn btn-ghost" data-act="settings">Settings</button>
               </div>
             </nav>
+            <div class="menu-map">
+              <span>Circuit</span>
+              <div id="menu-map" class="segmented"></div>
+            </div>
             <p id="menu-status" class="menu-status"></p>
           </div>
           <div class="menu-right">
@@ -115,6 +119,10 @@
                 <div id="lobby-designs" class="designs small"></div>
               </div>
               <div class="field">
+                <span>Circuit <em id="map-note"></em></span>
+                <div id="map-picker" class="segmented"></div>
+              </div>
+              <div class="field">
                 <span>Laps <em id="laps-note"></em></span>
                 <div id="laps-picker" class="segmented"></div>
               </div>
@@ -157,7 +165,7 @@
             </ul>
             <div class="tips">
               <h3>Race rules</h3>
-              <p>Up to 6 drivers, one circuit, 3 laps by default. First across the line after the final lap wins. Once the winner finishes, everyone else has 30 seconds to complete the race.</p>
+              <p>Up to 6 drivers, three circuits (Kestrel Ring, Sepang and Monaco), 3 laps by default. The host picks the circuit in the lobby. First across the line after the final lap wins. Once the winner finishes, everyone else has 30 seconds to complete the race.</p>
               <h3>Driving tips</h3>
               <p>Brake before the corner, not in it. Grass is slow and the barriers cost speed. Boost drains while held and needs a moment to recharge, so save it for the straights. Press C to switch between the chase and cockpit cameras. Laps only count if you drive the whole circuit in the right direction.</p>
               <h3>On a phone or tablet</h3>

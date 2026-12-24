@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { setClock, wrapAngle } from '../src/utils/Helpers.js';
 import { PHYS, RACE, MAX_PLAYERS, COLOR_IDS } from '../src/utils/Constants.js';
 import { Track } from '../src/game/Track.js';
+import { TRACKS } from '../src/game/Tracks.js';
 import { Car } from '../src/game/Car.js';
 import { stepCar } from '../src/game/Physics.js';
 import { LapTracker } from '../src/game/LapManager.js';
@@ -183,6 +184,63 @@ await test('state round-trips and rejects malformed input', () => {
 });
 
 // ---------------------------------------------------------------------------
+console.log('Circuits');
+for (const def of TRACKS) {
+  await test(`${def.name}: closed, corners fit, never runs into itself, scenery clear of the road`, () => {
+    const t = new Track(def.id);
+    assert.equal(t.id, def.id);
+    assert.ok(t.length > 12000 && t.length < 22000, `length ${t.length}`);
+    for (const c of t.cornerGeometry) assert.ok(c.t <= c.l1 + 0.5 && c.t <= c.l2 + 0.5, 'corner fits its edges');
+    for (let i = 0; i < t.n; i += 2) {
+      for (let j = i + 2; j < t.n; j += 2) {
+        let ds = Math.abs(t.cum[j] - t.cum[i]);
+        ds = Math.min(ds, t.length - ds);
+        if (ds < Math.PI * t.limit + 60) continue;
+        assert.ok(Math.hypot(t.px[i] - t.px[j], t.py[i] - t.py[j]) >= 2 * t.limit, 'two parts of the lap share a barrier');
+      }
+    }
+    const tmp = {};
+    const rects = [...t.grandstands, ...t.buildings, ...t.water];
+    for (const r of rects) {
+      for (let u = 0; u <= 16; u++) {
+        for (let v = 0; v <= 16; v++) {
+          const d = t.nearest(r.x + (r.w * u) / 16, r.y + (r.h * v) / 16, -1, tmp).dist;
+          assert.ok(d > t.limit + 10, `${r.label || 'scenery'} is on the road`);
+        }
+      }
+    }
+    assert.equal(t.grandstands.length, 6, 'six name banners');
+    for (let i = 0; i < 6; i++) assert.ok(t.nearest(t.gridSlot(i).x, t.gridSlot(i).y).dist < t.half - 15, 'grid slot on asphalt');
+  });
+  await test(`${def.name}: the test driver completes a clean lap`, () => {
+    const t = new Track(def.id);
+    const car = new Car('bot');
+    car.place(t.gridSlot(0));
+    const lt = new LapTracker(t, 1);
+    lt.reset(t.gridSlot(0).s);
+    let laps = 0;
+    let ms = 0;
+    for (let i = 0; i < 150 * 120 && laps < 2; i++) {
+      stepCar(car, botInput(car, t), t, PHYS.FIXED_DT);
+      ms = (i * 1000) / 120;
+      if (lt.update(car.near.s, ms) !== null) laps = lt.crossings;
+    }
+    assert.equal(laps, 2, 'crossed the line after a full lap');
+    console.log(`       (${def.name}: lap ${(lt.bestLap() / 1000).toFixed(2)}s, length ${t.length.toFixed(0)})`);
+  });
+}
+await test('loading another circuit changes the same track object in place', () => {
+  const t = new Track('kestrel');
+  const v = t.version;
+  t.load('monaco');
+  assert.equal(t.id, 'monaco');
+  assert.equal(t.half, 60);
+  assert.ok(t.version > v && t.tunnel);
+  t.load('nonsense');
+  assert.equal(t.id, 'kestrel', 'unknown ids fall back to the default circuit');
+});
+
+// ---------------------------------------------------------------------------
 console.log('Multiplayer (simulated clients, virtual clock, 40-100 ms latency)');
 const NAMES = ['Arif', 'Amir', 'Danish', 'Haziq', 'Farid', 'Iman', 'Zul'];
 
@@ -285,6 +343,26 @@ await test('host can change laps; others see it; non-hosts cannot', async () => 
   clients[0].room.setLaps(1);
   await run(hub, clients, 500);
   for (const k of clients) assert.equal(k.room.laps, 1);
+});
+await test('host can change the circuit; others see it; non-hosts cannot; a late joiner gets it too', async () => {
+  clients[2].room.setMap('monaco');
+  clients[0].room.setMap('sepang');
+  await run(hub, clients, 500);
+  for (const k of clients) assert.equal(k.room.map, 'sepang');
+  clients[0].room.setMap('not-a-circuit');
+  assert.equal(clients[0].room.map, 'sepang');
+  clients[0].room.setMap('kestrel');
+  await run(hub, clients, 500);
+  for (const k of clients) assert.equal(k.room.map, 'kestrel');
+});
+await test('a race start carries the circuit and every car is placed on it', () => {
+  const t = new Track('kestrel');
+  const solo = new RaceManager(t);
+  solo.clock = () => T;
+  solo.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 1, 'monaco');
+  assert.equal(t.id, 'monaco');
+  assert.ok(t.nearest(solo.me.car.x, solo.me.car.y).dist < t.half - 15, 'car is on the Monaco grid');
+  solo.abort();
 });
 await test('5. ready states propagate; start needs two ready players', async () => {
   assert.equal(gridCandidates(clients[0].room.players).length, 0);

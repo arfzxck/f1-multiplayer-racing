@@ -1,6 +1,7 @@
 import { DEFAULT_LAPS, LAP_OPTIONS, MAX_PLAYERS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, COLOR_IDS, DESIGN_IDS } from '../utils/Constants.js';
 import { Emitter, now, randomId, sanitizeName } from '../utils/Helpers.js';
 import { comparePlayers, freeColor, isValidCode, normalizeCode, sortPlayers } from './PlayerManager.js';
+import { DEFAULT_TRACK, TRACK_IDS } from '../game/Tracks.js';
 
 export class RoomError extends Error {
   constructor(code, message) {
@@ -36,6 +37,7 @@ export class RoomManager extends Emitter {
     this.hostId = null;
     this.isHost = false;
     this.laps = DEFAULT_LAPS;
+    this.map = DEFAULT_TRACK;
     this.offset = 0; // host clock minus my clock, in ms
     this.rtt = null;
     this._handlers = new Map();
@@ -118,6 +120,8 @@ export class RoomManager extends Emitter {
     let color = COLOR_IDS.includes(profile.color) ? profile.color : COLOR_IDS[0];
     if (list.some((p) => p.color === color)) color = freeColor(list, this.id) || color;
     if (list.length && list[0].laps) this.laps = list[0].laps;
+    if (list.length && TRACK_IDS.includes(list[0].map)) this.map = list[0].map;
+    else if (!list.length && TRACK_IDS.includes(profile.map)) this.map = profile.map;
     this.me = {
       id: this.id,
       name: sanitizeName(profile.name),
@@ -128,6 +132,7 @@ export class RoomManager extends Emitter {
       joinedAt: Math.max(Date.now(), maxJoined + 1),
       status: 'lobby',
       laps: this.laps,
+      map: this.map,
     };
     this.code = code;
     this.active = true;
@@ -198,6 +203,7 @@ export class RoomManager extends Emitter {
       this._syncClock();
       if (this.isHost) {
         this.me.laps = this.laps;
+        this.me.map = this.map;
         if (prev !== null) this._publish();
       }
       this.emit('host', hostId, prev);
@@ -207,6 +213,11 @@ export class RoomManager extends Emitter {
       this.laps = host.laps;
       this.me.laps = host.laps;
       this.emit('laps', this.laps);
+    }
+    if (!this.isHost && TRACK_IDS.includes(host.map) && host.map !== this.map) {
+      this.map = host.map;
+      this.me.map = host.map;
+      this.emit('map', this.map);
     }
 
     // Colours must be unique. If two players hold the same one, the later joiner moves.
@@ -265,6 +276,14 @@ export class RoomManager extends Emitter {
     this.laps = laps;
     this._update({ laps });
     this.emit('laps', laps);
+  }
+
+  /** Host only: choose the circuit for the next race. */
+  setMap(map) {
+    if (!this.isHost || !TRACK_IDS.includes(map)) return;
+    this.map = map;
+    this._update({ map });
+    this.emit('map', map);
   }
 
   // --- messages -----------------------------------------------------------

@@ -46,12 +46,33 @@ export class Renderer3D {
     sun.position.set(400, 900, 250);
     this.scene.add(sun);
 
+    this._buildEffects();
+    this.setTrack(track);
+    this.resize();
+  }
+
+  /** (Re)build the circuit and its scenery. Called again when the circuit changes. */
+  setTrack(track) {
+    if (this.world) {
+      this.scene.remove(this.world);
+      this.world.traverse((o) => {
+        o.geometry?.dispose();
+        for (const m of [].concat(o.material || [])) {
+          m.map?.dispose();
+          m.dispose();
+        }
+      });
+    }
+    this.track = track;
+    this.trackVersion = track.version;
+    this.world = new THREE.Group();
+    this.scene.add(this.world);
     this._buildGround();
     this._buildTrack();
     this._buildScenery();
     this._buildGantry();
-    this._buildEffects();
-    this.resize();
+    this.flyInit = false;
+    this.camAngle = null;
   }
 
   setQuality(q) {
@@ -79,7 +100,7 @@ export class Renderer3D {
 
   _buildGround() {
     const tex = canvasTexture(256, 256, (g) => {
-      g.fillStyle = '#226a2d';
+      g.fillStyle = this.track.theme.ground;
       g.fillRect(0, 0, 256, 256);
       g.fillStyle = 'rgba(255,255,255,0.045)';
       g.fillRect(0, 0, 128, 256);
@@ -91,7 +112,7 @@ export class Renderer3D {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000), new THREE.MeshBasicMaterial({ map: tex }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.set((b.minX + b.maxX) / 2, 0, (b.minY + b.maxY) / 2);
-    this.scene.add(ground);
+    this.world.add(ground);
   }
 
   /**
@@ -135,11 +156,11 @@ export class Renderer3D {
     const add = (geo, layer) => {
       const m = new THREE.Mesh(geo, flat({ vertexColors: true }, layer));
       m.frustumCulled = false;
-      this.scene.add(m);
+      this.world.add(m);
       return m;
     };
     // Run-off grass, edge lines, asphalt, rubbered racing line
-    add(this._ribbon(0, n, -t.limit, 0.2, t.limit, 0.2, () => 0x2f8a3d), 1);
+    add(this._ribbon(0, n, -t.limit, 0.2, t.limit, 0.2, () => t.theme.verge), 1);
     add(this._ribbon(0, n, -t.half - 4, 0.4, t.half + 4, 0.4, () => 0xf0f2f5), 2);
     add(this._ribbon(0, n, -t.half, 0.6, t.half, 0.6, (k) => (k % 2 ? 0x2b2d34 : 0x292b32)), 4);
     add(this._ribbon(0, n, -32, 0.7, 32, 0.7, () => 0x24262c), 5);
@@ -211,7 +232,7 @@ export class Renderer3D {
     // Lay the plane flat, then turn it to the heading.
     mesh.rotation.set(-Math.PI / 2, -angle, 0, 'YXZ');
     mesh.position.set(x, 0.95, y);
-    this.scene.add(mesh);
+    this.world.add(mesh);
     return mesh;
   }
 
@@ -253,27 +274,51 @@ export class Renderer3D {
       side.map.repeat.set(Math.max(1, Math.round(Math.max(s.w, s.h) / 260)), 1);
       const box = new THREE.Mesh(new THREE.BoxGeometry(s.w, 90, s.h), [side, side, roof, roof, side, side]);
       box.position.set(s.x + s.w / 2, 45, s.y + s.h / 2);
-      this.scene.add(box);
+      this.world.add(box);
       const label = this._label(s.label, 300);
       label.position.set(s.x + s.w / 2, 125, s.y + s.h / 2);
-      this.scene.add(label);
+      this.world.add(label);
     }
     for (const b of t.buildings) {
       const pit = b.kind === 'pit';
-      const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, pit ? 46 : 70, b.h), new THREE.MeshLambertMaterial({ color: pit ? 0xc9ced6 : 0xb7bcc6 }));
-      body.position.set(b.x + b.w / 2, pit ? 23 : 35, b.y + b.h / 2);
-      this.scene.add(body);
-      const band = new THREE.Mesh(new THREE.BoxGeometry(b.w + 4, 6, b.h + 4), new THREE.MeshLambertMaterial({ color: 0xc8102e }));
-      band.position.set(b.x + b.w / 2, pit ? 44 : 68, b.y + b.h / 2);
-      this.scene.add(band);
+      const tall = b.tall || (pit ? 46 : 70);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, tall, b.h), new THREE.MeshLambertMaterial({ color: b.color || (pit ? 0xc9ced6 : 0xb7bcc6) }));
+      body.position.set(b.x + b.w / 2, tall / 2, b.y + b.h / 2);
+      this.world.add(body);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(b.w + 4, 6, b.h + 4), new THREE.MeshLambertMaterial({ color: b.color ? 0x8d5a3b : 0xc8102e }));
+      band.position.set(b.x + b.w / 2, tall - 2, b.y + b.h / 2);
+      this.world.add(band);
     }
-    // Lake
-    const l = t.lake;
-    const lake = new THREE.Mesh(new THREE.CircleGeometry(1, 48), flat({ color: 0x2a7fc4 }, 2));
-    lake.rotation.x = -Math.PI / 2;
-    lake.scale.set(l.rx, l.ry, 1);
-    lake.position.set(l.x, 0.3, l.y);
-    this.scene.add(lake);
+    // Lakes, harbour and sea
+    const blue = flat({ color: 0x2a7fc4 }, 2);
+    for (const l of t.lakes) {
+      const lake = new THREE.Mesh(new THREE.CircleGeometry(1, 48), blue);
+      lake.rotation.x = -Math.PI / 2;
+      lake.scale.set(l.rx, l.ry, 1);
+      lake.position.set(l.x, 0.3, l.y);
+      this.world.add(lake);
+    }
+    for (const w of t.water) {
+      const sea = new THREE.Mesh(new THREE.PlaneGeometry(w.w, w.h), blue);
+      sea.rotation.x = -Math.PI / 2;
+      sea.position.set(w.x + w.w / 2, 0.3, w.y + w.h / 2);
+      this.world.add(sea);
+    }
+    // Tunnel: tall walls and a roof over part of the lap
+    if (t.tunnel) {
+      const { from } = t.tunnel;
+      const to = t.tunnel.to > from ? t.tunnel.to : t.tunnel.to + t.n;
+      const H = 62;
+      const shell = (geo, color) => {
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, color }));
+        m.frustumCulled = false;
+        this.world.add(m);
+      };
+      const lit = (k) => (k % 12 < 2 ? 0xfff1c4 : 0x3a3d45);
+      for (const side of [-1, 1]) shell(this._ribbon(from, to, side * (t.limit + 1), 18, side * (t.limit + 1), H, () => 0x4a4d56), 0xffffff);
+      shell(this._ribbon(from, to, -t.limit - 1, H, t.limit + 1, H, lit), 0xffffff);
+      shell(this._ribbon(from, to, -t.limit - 9, H + 6, t.limit + 9, H + 6, () => 0x7d8088), 0xffffff);
+    }
     // Trees: two instanced meshes (trunks and crowns)
     const count = t.trees.length;
     const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.2, 1, 6), new THREE.MeshLambertMaterial({ color: 0x5b3d24 }), count);
@@ -289,7 +334,7 @@ export class Renderer3D {
       crowns.setMatrixAt(i, m);
       crowns.setColorAt(i, c.set(tr.tone > 0.5 ? 0x1f6a2b : 0x2a8238));
     });
-    this.scene.add(trunks, crowns);
+    this.world.add(trunks, crowns);
   }
 
   _buildGantry() {
@@ -308,7 +353,7 @@ export class Renderer3D {
     const beam = new THREE.Mesh(new THREE.BoxGeometry(10, 16, 2 * w + 8), dark);
     beam.position.set(0, 68, 0);
     g.add(beam);
-    const banner = this._label('KESTREL RING', 150);
+    const banner = this._label(t.name.toUpperCase(), 150);
     banner.position.set(0, 88, 0);
     g.add(banner);
     // Lamps face the grid (the cars approach from behind the line).
@@ -319,7 +364,7 @@ export class Renderer3D {
       g.add(lamp);
       this.lamps.push(lamp);
     }
-    this.scene.add(g);
+    this.world.add(g);
   }
 
   // --- cars ----------------------------------------------------------------
