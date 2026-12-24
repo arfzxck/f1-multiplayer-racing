@@ -144,7 +144,9 @@ export class GameEngine {
         const skid = car.skidding ? clamp(Math.abs(car.vl) / 180, 0.3, 1) : 0;
         app.audio.updateEngine(speedN, car.throttle, car.boosting, skid, car.braking);
       } else {
-        app.audio.updateEngine(race.phase === 'countdown' ? 0.02 : speedN, 0, false, 0, false);
+        // On the grid the driver can rev the engine while waiting for the lights.
+        const revving = race.phase === 'countdown' ? app.input.state.throttle : 0;
+        app.audio.updateEngine(race.phase === 'countdown' ? 0 : speedN, revving, false, 0, false);
       }
     } else {
       // Menu background: a slow camera pass around the circuit.

@@ -1,5 +1,12 @@
 import { clamp } from '../utils/Helpers.js';
 
+const IDLE_RPM = 4200;
+const MAX_RPM = 12500;
+const SHIFT_UP = 12300;
+const SHIFT_DOWN = 8200;
+// Road speed (as a fraction of top speed) reached at maximum revs in each of the eight gears.
+const GEAR_TOP = [0.2, 0.27, 0.36, 0.47, 0.6, 0.75, 0.92, 1.3];
+
 /**
  * All sound is synthesised with the Web Audio API, so there are no audio files to load.
  * Nothing plays until unlock() is called from a user gesture (browser autoplay rules).
@@ -54,27 +61,80 @@ export class AudioManager {
   }
 
   // --- engine and tyres (continuous) --------------------------------------
+  //
+  // The engine is modelled on a high-revving turbo V6: the pitch follows engine speed
+  // through eight gears (rising in each gear, dropping on the upshift), the tone is a
+  // harmonically rich wave pushed through distortion and two exhaust resonances, and
+  // a turbo whine, shift cuts and lift-off crackle sit on top.
 
   _buildEngine() {
     const ctx = this.ctx;
-    this.engGain = ctx.createGain();
-    this.engGain.gain.value = 0;
+    const out = (this.engGain = ctx.createGain());
+    out.gain.value = 0;
+
+    // Harmonic recipe for the main voice: strong low orders, a long bright tail.
+    const N = 24;
+    const real = new Float32Array(N + 1);
+    const imag = new Float32Array(N + 1);
+    const amps = [0, 1, 0.85, 0.95, 0.5, 0.62, 0.4, 0.3, 0.34, 0.2, 0.24, 0.15, 0.18];
+    for (let i = 1; i <= N; i++) imag[i] = i < amps.length ? amps[i] : 0.9 / i;
+    const wave = ctx.createPeriodicWave(real, imag);
+
+    const voice = (type, gain) => {
+      const o = ctx.createOscillator();
+      if (type === 'wave') o.setPeriodicWave(wave);
+      else o.type = type;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      o.connect(g);
+      o.start();
+      return { o, g };
+    };
+    this.vMain = voice('wave', 0.55);
+    this.vSub = voice('sawtooth', 0.4); // half engine order: the growl underneath
+    this.vTop = voice('sawtooth', 0.16); // slightly detuned octave: the scream on top
+    this.vTop.o.detune.value = 9;
+
+    // Distortion adds the rasp of an open exhaust.
+    const shaper = ctx.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) {
+      const x = (i / 511.5 - 1) * 2.6;
+      curve[i] = Math.tanh(x);
+    }
+    shaper.curve = curve;
+    shaper.oversample = '2x';
+    const drive = (this.engDrive = ctx.createGain());
+    drive.gain.value = 0.5;
+    for (const v of [this.vMain, this.vSub, this.vTop]) v.g.connect(drive);
+
+    const peak = (freq, q, gainDb) => {
+      const f = ctx.createBiquadFilter();
+      f.type = 'peaking';
+      f.frequency.value = freq;
+      f.Q.value = q;
+      f.gain.value = gainDb;
+      return f;
+    };
+    this.res1 = peak(1150, 1.3, 9);
+    this.res2 = peak(3100, 1.6, 8);
     this.engFilter = ctx.createBiquadFilter();
     this.engFilter.type = 'lowpass';
-    this.engFilter.frequency.value = 600;
-    this.engFilter.Q.value = 2;
-    this.osc1 = ctx.createOscillator();
-    this.osc1.type = 'sawtooth';
-    this.osc2 = ctx.createOscillator();
-    this.osc2.type = 'square';
-    const g2 = ctx.createGain();
-    g2.gain.value = 0.35;
-    this.osc1.connect(this.engFilter);
-    this.osc2.connect(g2).connect(this.engFilter);
-    this.engFilter.connect(this.engGain).connect(this.sfx);
-    this.osc1.start();
-    this.osc2.start();
+    this.engFilter.frequency.value = 1200;
+    this.engFilter.Q.value = 0.8;
+    // A fast gain stage used for the ignition cut on gear shifts.
+    this.shiftGain = ctx.createGain();
+    drive.connect(shaper).connect(this.res1).connect(this.res2).connect(this.engFilter).connect(this.shiftGain).connect(out).connect(this.sfx);
 
+    // Turbo / hybrid whine
+    this.turbo = ctx.createOscillator();
+    this.turbo.type = 'sine';
+    this.turboGain = ctx.createGain();
+    this.turboGain.gain.value = 0;
+    this.turbo.connect(this.turboGain).connect(out);
+    this.turbo.start();
+
+    // Tyre squeal
     this.skidGain = ctx.createGain();
     this.skidGain.gain.value = 0;
     const skidSrc = ctx.createBufferSource();
@@ -86,33 +146,88 @@ export class AudioManager {
     bp.Q.value = 3.5;
     skidSrc.connect(bp).connect(this.skidGain).connect(this.sfx);
     skidSrc.start();
+
+    this.gear = 0;
+    this.rpm = IDLE_RPM;
+    this._lastEngineT = ctx.currentTime;
+    this._wasOnThrottle = false;
   }
 
   setEngine(on) {
     this.engineOn = on;
-    if (!on && this.ctx) {
-      const t = this.ctx.currentTime;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (on) {
+      this.gear = 0;
+      this.rpm = IDLE_RPM;
+    } else {
       this.engGain.gain.setTargetAtTime(0, t, 0.08);
       this.skidGain.gain.setTargetAtTime(0, t, 0.05);
+      this.turboGain.gain.setTargetAtTime(0, t, 0.05);
     }
   }
 
-  /** speed 0..1 of top speed, throttle 0..1, skid 0..1 */
+  /** speed as a fraction of normal top speed (boost goes above 1), throttle 0..1, skid 0..1 */
   updateEngine(speed, throttle, boosting, skid, braking) {
     if (!this.ctx || !this.engineOn) return;
     const t = this.ctx.currentTime;
-    // Seven fake gears: revs climb through each gear, then drop on the upshift.
-    const g = clamp(speed, 0, 1.25) * 7;
-    const gear = Math.min(6, Math.floor(g));
-    const frac = g - gear;
-    const rpm = 0.34 + 0.66 * (gear === 0 ? frac : 0.35 + 0.65 * frac);
-    const f = 48 + rpm * 190 + (boosting ? 26 : 0);
-    this.osc1.frequency.setTargetAtTime(f, t, 0.035);
-    this.osc2.frequency.setTargetAtTime(f * 0.5, t, 0.035);
-    this.engFilter.frequency.setTargetAtTime(380 + throttle * 1500 + rpm * 700, t, 0.05);
-    this.engGain.gain.setTargetAtTime(0.05 + throttle * 0.1 + (boosting ? 0.04 : 0), t, 0.06);
-    const squeal = Math.max(skid, braking ? 0.35 * speed : 0);
-    this.skidGain.gain.setTargetAtTime(clamp(squeal, 0, 1) * 0.16, t, 0.05);
+    const dt = Math.min(0.1, Math.max(0, t - this._lastEngineT));
+    this._lastEngineT = t;
+    speed = clamp(speed, 0, 1.3);
+
+    // Gearbox: revs are tied to road speed in the current gear.
+    let rpm = (MAX_RPM * speed) / GEAR_TOP[this.gear];
+    let shifted = 0;
+    if (rpm > SHIFT_UP && this.gear < GEAR_TOP.length - 1) {
+      this.gear++;
+      shifted = 1;
+    } else if (rpm < SHIFT_DOWN && this.gear > 0) {
+      this.gear--;
+      shifted = -1;
+    }
+    rpm = (MAX_RPM * speed) / GEAR_TOP[this.gear];
+    // Pulling away, the clutch slips and the revs sit high; standing still, it idles.
+    const floor = this.gear === 0 && throttle > 0.1 ? 7600 : IDLE_RPM;
+    rpm = clamp(Math.max(rpm, floor), IDLE_RPM, MAX_RPM + 300);
+    // Revs cannot jump instantly, except across a gear change.
+    const follow = shifted ? 1 : 1 - Math.exp(-14 * dt);
+    this.rpm += (rpm - this.rpm) * follow;
+    const rpmN = clamp((this.rpm - IDLE_RPM) / (MAX_RPM - IDLE_RPM), 0, 1);
+
+    // Six cylinders, four-stroke: three firings per revolution.
+    const f = (this.rpm / 60) * 3 * (boosting ? 1.03 : 1);
+    const tc = shifted ? 0.012 : 0.03;
+    this.vMain.o.frequency.setTargetAtTime(f, t, tc);
+    this.vSub.o.frequency.setTargetAtTime(f / 2, t, tc);
+    this.vTop.o.frequency.setTargetAtTime(f * 2, t, tc);
+
+    // On the throttle the exhaust opens up: brighter, harder and louder.
+    const load = clamp(throttle, 0, 1);
+    this.engDrive.gain.setTargetAtTime(0.28 + load * 0.5 + (boosting ? 0.15 : 0), t, 0.04);
+    this.engFilter.frequency.setTargetAtTime(900 + load * 5200 + rpmN * 2600, t, 0.05);
+    this.res1.frequency.setTargetAtTime(900 + rpmN * 500, t, 0.08);
+    this.engGain.gain.setTargetAtTime(0.05 + load * 0.1 + rpmN * 0.035 + (boosting ? 0.03 : 0), t, 0.05);
+
+    if (shifted) {
+      // Upshift: a very short ignition cut. Downshift: a throttle blip.
+      const g = this.shiftGain.gain;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(shifted > 0 ? 0.3 : 1.35, t);
+      g.linearRampToValueAtTime(1, t + (shifted > 0 ? 0.07 : 0.12));
+    }
+
+    this.turbo.frequency.setTargetAtTime(2600 + rpmN * 6200, t, 0.08);
+    this.turboGain.gain.setTargetAtTime(load * rpmN * 0.016 + (boosting ? 0.012 : 0), t, 0.12);
+
+    // Lifting off at high revs: pops and crackle from the exhaust.
+    if (load < 0.05 && rpmN > 0.45) {
+      const rate = this._wasOnThrottle ? 1 : 7 * dt;
+      if (Math.random() < rate) this._noiseBurst(0.035 + Math.random() * 0.03, 900 + Math.random() * 1600, 0.8, 0.2 + Math.random() * 0.2, Math.random() * 0.05, 'bandpass');
+    }
+    this._wasOnThrottle = load > 0.5;
+
+    const squeal = Math.max(skid, braking ? 0.3 * Math.min(speed, 1) : 0);
+    this.skidGain.gain.setTargetAtTime(clamp(squeal, 0, 1) * 0.14, t, 0.05);
   }
 
   // --- one-shots ----------------------------------------------------------
