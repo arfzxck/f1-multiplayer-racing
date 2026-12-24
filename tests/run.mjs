@@ -895,32 +895,55 @@ console.log('VS AI');
       assert.ok(r.race.me.finished, `${def.name}: the player finished too`);
     }
   });
-  await test('VS AI has no car-to-car contact: the field passes straight through a car standing on the grid', () => {
+  await test('VS AI has no car-to-car contact: a computer driver passes straight through a car standing in its path', () => {
     const t = new Track('monaco');
     const race = new RaceManager(t);
     let now = 4_000_000;
     race.clock = () => now;
     let hits = 0;
     race.on('impact', () => hits++);
-    let results = null;
-    race.on('end', (r) => (results = r));
     race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 3, 'monaco', 'normal', 'pro');
+    const step = (n) => {
+      for (let i = 0; i < n; i++) {
+        now += TICK;
+        race.input = { throttle: 0, brake: 0, steer: 0 };
+        race.update();
+      }
+    };
+    step(60 * 9); // countdown, then a few seconds of racing
+    assert.equal(race.phase, 'racing');
     const me = race.me.car;
+    const other = [...race.entries.values()].find((e) => e.ai);
+    assert.ok(other.car.speed > 150, 'the computer driver is at speed');
+    // Park the player right in its path, a little ahead and directly in line.
+    const c = other.car;
+    const ux = c.vx / c.speed;
+    const uy = c.vy / c.speed;
+    me.x = c.x + ux * 45;
+    me.y = c.y + uy * 45;
+    me.vx = 0;
+    me.vy = 0;
+    me.angle = c.angle;
+    t.nearest(me.x, me.y, c.hint, me.near);
+    me.hint = me.near.idx;
     const x0 = me.x;
     const y0 = me.y;
     let closest = Infinity;
-    for (let i = 0; i < 500 * 60 && !results; i++) {
-      now += TICK;
-      race.input = { throttle: 0, brake: 0, steer: 0 };
-      race.update();
-      for (const e of race.entries.values()) if (e.ai) closest = Math.min(closest, Math.hypot(e.car.x - me.x, e.car.y - me.y));
+    for (let i = 0; i < 40; i++) {
+      step(1);
+      closest = Math.min(closest, Math.hypot(c.x - me.x, c.y - me.y));
     }
-    assert.ok(results);
+    assert.ok(closest < PHYS.CAR_RADIUS, `the cars overlapped (closest ${closest.toFixed(1)})`);
+    assert.ok((c.x - x0) * ux + (c.y - y0) * uy > 30, 'it came out the other side');
     assert.equal(hits, 0, 'no impact was reported');
-    assert.ok(Math.hypot(me.x - x0, me.y - y0) < 0.001, 'the standing car was never pushed');
-    assert.ok(closest < 2 * PHYS.CAR_RADIUS, `car bodies overlapped it on the way past (closest ${closest.toFixed(1)})`);
-    for (const e of race.entries.values()) if (e.ai) assert.ok(e.finished && (e.ai.resets || 0) === 0, `${e.car.name} finished`);
-    assert.equal(results[5].isMe, true, 'the player who never moved is last');
+    assert.ok(Math.hypot(me.x - x0, me.y - y0) < 0.5, 'the standing car was not pushed');
+    assert.ok(c.speed > 150, 'and the computer driver was not slowed');
+  });
+  await test('a player who never moves is classified last behind five finishers', () => {
+    const r = aiRace('monaco', 'normal', 'pro', false);
+    for (const e of r.ais) assert.ok(e.finished && (e.ai.resets || 0) === 0, `${e.car.name} finished`);
+    assert.ok(!r.race.me.finished);
+    assert.equal(r.results[5].isMe, true);
   });
 }
 await test('a hard race is at least two laps', () => {
