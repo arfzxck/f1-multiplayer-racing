@@ -286,7 +286,7 @@ export class RaceManager extends Emitter {
   /** True while I may still stop: one stop per race, and never on the final lap. */
   get canPit() {
     const me = this.me;
-    return this.mode === 'hard' && !!me && me.pits === 0 && !me.finished && me.tracker.crossings < this.laps;
+    return this.mode === 'hard' && !!me && me.pits === 0 && !me.finished && me.tracker.crossings < this.laps + (this.pit.owed ? 1 : 0);
   }
 
   /** True on the lap before the last when I still owe the stop: the car will pit by itself. */
@@ -329,7 +329,8 @@ export class RaceManager extends Emitter {
 
     if (st.phase === 'none') {
       if (!this.canPit) return null; // already stopped, or on the final lap: the pit lane is closed to me
-      const approaching = ds >= -p.before - PIT.APPROACH && ds < -p.before + 150 && me.tracker.crossings >= 1;
+      // Only take over while there is still room to reach the entry road; a later request waits a lap.
+      const approaching = ds >= -p.before - PIT.APPROACH && ds < -p.before - 80 && me.tracker.crossings >= 1;
       const droveIn = tr.onPitLane(car.near) && ds < p.boxDs - 30;
       if (!droveIn && !((st.request || this.mustPit) && approaching)) return null;
       st.phase = 'in';
@@ -354,6 +355,15 @@ export class RaceManager extends Emitter {
     const da = wrapAngle(Math.atan2(q.y + q.tx * off - car.y, q.x - q.ty * off - car.x) - car.angle);
     let target = PIT.SPEED;
     if (st.phase === 'in') {
+      if (ds > -p.before + p.turn + 30 && ds < p.after && !tr.onPitLane(car.near)) {
+        // Missed the entry and ended up on the track side of the pit wall: give the car
+        // back and try again next lap. A forced stop that was missed is still owed.
+        if (this.mustPit) st.owed = true;
+        st.phase = 'none';
+        st.request = true;
+        this.emit('pit', st);
+        return null;
+      }
       const toBox = p.boxDs - ds;
       if (toBox <= 0.5 || ds > 0) {
         st.phase = 'stopped';

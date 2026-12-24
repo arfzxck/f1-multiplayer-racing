@@ -731,6 +731,74 @@ await test('no pit stop on the final lap, even for a driver who steers into the 
   assert.deepEqual(phases, [], 'the pit lane did nothing');
   assert.ok(me.car.speed > 250, 'the car was not slowed or stopped');
 });
+await test('a car that misses the pit entry is given back to the driver and pits on the next lap', () => {
+  const t = new Track('suzuka');
+  const race = new RaceManager(t);
+  let now = 7_000_000;
+  race.clock = () => now;
+  const phases = [];
+  race.on('pit', (st) => {
+    phases.push(st.phase);
+    if (st.phase === 'stopped') race.pitDone();
+  });
+  let finished = null;
+  race.on('finish', (f) => (finished = f));
+  race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 4, 'suzuka', 'hard');
+  const p = t.pit;
+  const me = race.me;
+  let forced = false;
+  let missedAt = null;
+  for (let i = 0; i < 500 * 60 && !finished; i++) {
+    now += TICK;
+    race.input = botInput(me.car, t, 1);
+    const ds = t.lineDs(me.car.near.s);
+    // Lap 1: the car is already past the entry on the far side of the track when the stop starts.
+    if (!forced && me.tracker.crossings === 1 && ds > -p.before + 200 && ds < 0) {
+      forced = true;
+      race.pit.phase = 'in';
+    }
+    race.update();
+    if (forced && missedAt === null && race.pit.phase === 'none') missedAt = t.lineDs(me.car.near.s);
+  }
+  assert.ok(forced && missedAt !== null && missedAt < p.boxDs, `handed back before the box (at ${missedAt})`);
+  assert.ok(finished, 'finished the race');
+  assert.equal(me.pits, 1, 'made the stop on a later lap');
+  assert.equal(phases.filter((x) => x === 'stopped').length, 1, 'never stopped on the track');
+});
+await test('the car does not take over when the stop is asked for too late to reach the entry', () => {
+  const t = new Track('suzuka');
+  const race = new RaceManager(t);
+  let now = 8_000_000;
+  race.clock = () => now;
+  let stops = 0;
+  let stopLap = 0;
+  race.on('pit', (st) => {
+    if (st.phase === 'stopped') {
+      stops++;
+      stopLap = race.me.tracker.crossings;
+      assert.ok(t.onPitLane(race.me.car.near), 'stopped on the pit road');
+      race.pitDone();
+    }
+  });
+  let finished = null;
+  race.on('finish', (f) => (finished = f));
+  race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 4, 'suzuka', 'hard');
+  const p = t.pit;
+  let asked = false;
+  for (let i = 0; i < 500 * 60 && !finished; i++) {
+    now += TICK;
+    race.input = botInput(race.me.car, t, 1);
+    const ds = t.lineDs(race.me.car.near.s);
+    if (!asked && race.me.tracker.crossings === 1 && ds > -p.before + 20 && ds < 0) {
+      asked = true;
+      race.requestPit(true);
+    }
+    race.update();
+  }
+  assert.ok(asked && finished);
+  assert.equal(stops, 1);
+  assert.equal(stopLap, 2, 'stopped a lap later');
+});
 await test('a hard race is at least two laps', () => {
   const t = new Track('suzuka');
   const race = new RaceManager(t);
