@@ -1,6 +1,6 @@
 # F1 Multiplayer Racing
 
-A 3D arcade racing game for the browser. Up to 6 players race each other in real time on a choice of three circuits. One player creates a room, shares the 6-character code, and everyone else joins with it.
+A 3D arcade racing game for the browser. Up to 6 players race each other in real time on a choice of four circuits. One player creates a room, shares the 6-character code, and everyone else joins with it.
 
 **Play:** https://arfzxck.github.io/f1-multiplayer-racing/
 
@@ -27,11 +27,12 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 | --- | --- |
 | Suzuka | Figure of eight: the back straight crosses the lap on a bridge. Esses, hairpin, chicane |
 | Sepang | Two long straights joined by a big hairpin, fast sweepers |
+| Nürburgring | Tight first hairpin, a stadium section, a bottom hairpin and fast esses |
 | Monaco | Narrow streets with walls right at the kerb, a tight hairpin and a tunnel |
 
 Pick a circuit on the main menu for practice. In a room the host picks it in the lobby and everyone races on it; a room you create starts on your menu choice.
 
-All three are hand-drawn approximations that follow the corner sequence and overall shape of the real places. They are not surveyed copies and use no official branding. Circuits are defined in `src/game/Tracks.js` as a list of corner points, so adding another is a matter of adding one entry (`npm test` checks that a new layout closes, only crosses itself at a bridge, has a usable pit lane and can be lapped).
+All four are hand-drawn approximations that follow the corner sequence and overall shape of the real places. They are not surveyed copies and use no official branding. Circuits are defined in `src/game/Tracks.js` as a list of corner points, so adding another is a matter of adding one entry (`npm test` checks that a new layout closes, only crosses itself at a bridge, has a usable pit lane and can be lapped).
 
 ## Game modes
 

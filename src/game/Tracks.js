@@ -4,7 +4,7 @@
 // radius r, which gives true straights joined by circular arcs. The start/finish line
 // lies on the edge from the first vertex to the second.
 //
-// Suzuka, Sepang and Monaco are hand-drawn approximations that follow the corner sequence and overall shape of the real places; they are not
+// Suzuka, Sepang, Monaco and the Nürburgring are hand-drawn approximations that follow the corner sequence and overall shape of the real places; they are not
 // surveyed copies and carry no official branding.
 
 const NAMES = ['ARIF', 'BECKY BEK GONZALEZ', 'MADNO', 'ZANCOOL', 'YEOP US', 'FAIRUZ HOSNI'];
@@ -154,6 +154,48 @@ export const TRACKS = [
       { x: -1500, y: 1570, w: 4420, h: 5000 },
       { x: -1500, y: 3980, w: 9000, h: 2600 },
     ],
+  },
+  {
+    id: 'nurburgring',
+    name: 'Nürburgring',
+    blurb: 'Tight first hairpin, fast esses',
+    half: 80,
+    runoff: 70,
+    start: { x: 2700, y: 1000 },
+    pit: { side: 1, before: 1000, after: 700, width: 64 },
+    verts: [
+      { x: 1000, y: 1000, r: 220 }, // last corner
+      { x: 4700, y: 1000, r: 120 }, // first hairpin
+      { x: 4700, y: 1450, r: 120 },
+      { x: 4050, y: 1450, r: 130 }, // the arena: left, left, right
+      { x: 4050, y: 1850, r: 130 },
+      { x: 4650, y: 1850, r: 150 },
+      { x: 4650, y: 2600, r: 400 }, // downhill kink
+      { x: 4350, y: 3500, r: 130 }, // bottom hairpin
+      { x: 3950, y: 3500, r: 130 },
+      { x: 3950, y: 2700, r: 250 }, // the esses
+      { x: 3500, y: 2350, r: 250 },
+      { x: 3500, y: 1850, r: 200 }, // left onto the back straight
+      { x: 2400, y: 1850, r: 300 }, // right kink
+      { x: 1550, y: 1520, r: 100 }, // chicane
+      { x: 1250, y: 1560, r: 100 },
+      { x: 1000, y: 1380, r: 150 },
+    ],
+    theme: { ground: '#2a6b34', verge: 0x2f8a3d, trees: 420 },
+    grandstands: [
+      { x: 1900, y: 720, w: 700, h: 110, label: NAMES[0] },
+      { x: 2650, y: 720, w: 700, h: 110, label: NAMES[1] },
+      { x: 3400, y: 720, w: 700, h: 110, label: NAMES[2] },
+      { x: 4900, y: 950, w: 110, h: 560, label: NAMES[3] },
+      { x: 3850, y: 3710, w: 600, h: 100, label: NAMES[4] },
+      { x: 700, y: 1000, w: 110, h: 560, label: NAMES[5] },
+    ],
+    buildings: [
+      { x: 2050, y: 1195, w: 1050, h: 100, kind: 'pit' },
+      { x: 2600, y: 2300, w: 500, h: 300 },
+    ],
+    lakes: [{ x: 1700, y: 2600, rx: 380, ry: 140 }],
+    water: [],
   },
 ];
 

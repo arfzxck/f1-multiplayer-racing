@@ -2,7 +2,7 @@ import { buildMapPicker, buildModePicker } from './MapPicker.js';
 import { LAP_OPTIONS, MAX_PLAYERS, MIN_PLAYERS, colorById } from '../utils/Constants.js';
 import { escapeHtml } from '../utils/Helpers.js';
 import { paintCarPreview } from '../game/CarSprites.js';
-import { gridCandidates, raceInProgress } from '../multiplayer/PlayerManager.js';
+import { gridCandidates, notReady, raceInProgress } from '../multiplayer/PlayerManager.js';
 import { $, toast } from './Dom.js';
 import { buildDesigns, buildSwatches } from './MainMenu.js';
 
@@ -150,16 +150,18 @@ export function initLobby(app) {
     ready.classList.toggle('on', r.me.ready);
     ready.textContent = r.me.ready ? 'Ready ✓ (tap to cancel)' : 'Ready';
 
-    const candidates = gridCandidates(players);
+    const hostId = players[0] ? players[0].id : null;
+    const candidates = gridCandidates(players, hostId);
+    const waiting = notReady(players, hostId);
     const start = $('#btn-start');
     start.classList.toggle('hidden', !r.isHost);
-    start.disabled = !r.isHost || racing || candidates.length < MIN_PLAYERS;
+    start.disabled = !r.isHost || racing || candidates.length < MIN_PLAYERS || waiting.length > 0;
     let hint = '';
     if (racing) hint = 'Waiting for the current race to finish.';
     else if (players.length < MIN_PLAYERS) hint = 'Share the room code. At least 2 drivers are needed.';
-    else if (candidates.length < MIN_PLAYERS) hint = `At least 2 drivers must be ready (${candidates.length} ready).`;
-    else if (r.isHost) hint = `${candidates.length} drivers ready. Only ready drivers take part.`;
-    else hint = 'Waiting for the host to start the race.';
+    else if (waiting.length) hint = `Everyone must be ready before the race can start. Waiting for: ${waiting.map((p) => p.name).join(', ')}.`;
+    else if (r.isHost) hint = `All ${candidates.length} drivers are ready. Start the race.`;
+    else hint = 'Everyone is ready. Waiting for the host to start the race.';
     $('#lobby-hint').textContent = hint;
 
     renderColors();

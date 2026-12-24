@@ -11,7 +11,7 @@ import { LapTracker } from '../src/game/LapManager.js';
 import { PIT } from '../src/utils/Constants.js';
 import { RoomManager } from '../src/multiplayer/RoomManager.js';
 import { RaceManager } from '../src/multiplayer/RaceManager.js';
-import { gridCandidates, raceInProgress, isValidCode } from '../src/multiplayer/PlayerManager.js';
+import { gridCandidates, notReady, raceInProgress, isValidCode } from '../src/multiplayer/PlayerManager.js';
 import { encodeState, decodeState } from '../src/multiplayer/NetworkSync.js';
 import { Hub } from './MemoryTransport.mjs';
 import { botInput, makePitBot } from './bot.mjs';
@@ -379,6 +379,17 @@ await test('5. ready states propagate; start needs two ready players', async () 
   clients[1].room.setReady(true);
   await run(hub, clients, 400);
   assert.equal(gridCandidates(clients[0].room.players).length, 1);
+  // The race cannot start until everyone in the lobby is ready. The host's Start counts as the host's ready.
+  const hostId = clients[0].room.id;
+  assert.equal(notReady(clients[0].room.players, hostId).length, 4, 'four guests are still not ready');
+  for (const k of clients.slice(2, 5)) k.room.setReady(true);
+  await run(hub, clients, 400);
+  assert.deepEqual(notReady(clients[0].room.players, hostId).map((p) => p.id), [clients[5].room.id], 'one guest left');
+  assert.equal(gridCandidates(clients[0].room.players, hostId).length, 5, 'host counts as taking part');
+  clients[5].room.setReady(true);
+  await run(hub, clients, 400);
+  assert.equal(notReady(clients[0].room.players, hostId).length, 0, 'now the host may start');
+  assert.equal(gridCandidates(clients[0].room.players, hostId).length, 6);
   for (const k of clients) k.room.setReady(true);
   await run(hub, clients, 400);
   for (const k of clients) assert.equal(gridCandidates(k.room.players).length, 6);

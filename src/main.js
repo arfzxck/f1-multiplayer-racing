@@ -12,7 +12,7 @@ import { GameEngine } from './game/GameEngine.js';
 import { AudioManager } from './audio/AudioManager.js';
 import { RoomManager, newPlayerId } from './multiplayer/RoomManager.js';
 import { RaceManager } from './multiplayer/RaceManager.js';
-import { gridCandidates, normalizeCode, raceInProgress } from './multiplayer/PlayerManager.js';
+import { gridCandidates, normalizeCode, notReady, raceInProgress } from './multiplayer/PlayerManager.js';
 import { SupabaseTransport, isSupabaseConfigured, saveResults, saveRoom, supabaseConfigProblem } from './multiplayer/SupabaseClient.js';
 import { LocalTransport } from './multiplayer/LocalTransport.js';
 import { $, closeModal, currentScreen, modal, showScreen, toast } from './ui/Dom.js';
@@ -278,8 +278,10 @@ app.hostStart = () => {
   const room = app.room;
   if (!room || !room.isHost) return;
   if (raceInProgress(room.players)) return toast('A race is still running.');
-  const grid = gridCandidates(room.players);
-  if (grid.length < MIN_PLAYERS) return toast('At least 2 drivers must be ready.');
+  const waiting = notReady(room.players, room.id);
+  if (waiting.length) return toast(`Not everyone is ready yet. Waiting for: ${waiting.map((p) => p.name).join(', ')}.`);
+  const grid = gridCandidates(room.players, room.id);
+  if (grid.length < MIN_PLAYERS) return toast('At least 2 drivers are needed.');
   app.race.hostStart(grid, room.laps, room.map, room.mode);
 };
 

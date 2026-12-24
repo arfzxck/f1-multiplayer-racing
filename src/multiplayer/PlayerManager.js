@@ -56,9 +56,17 @@ export function isValidCode(code) {
   return true;
 }
 
-/** Players who take part when the host starts: everyone ready, plus anyone still on the results screen. */
-export function gridCandidates(players) {
-  return players.filter((p) => p.status !== 'racing' && (p.ready || p.status === 'results')).slice(0, MAX_PLAYERS);
+/**
+ * Players who take part when the host starts: everyone ready, plus anyone still on the
+ * results screen, plus the host (pressing Start is the host's "ready").
+ */
+export function gridCandidates(players, hostId = null) {
+  return players.filter((p) => p.status !== 'racing' && (p.ready || p.status === 'results' || p.id === hostId)).slice(0, MAX_PLAYERS);
+}
+
+/** Players in the lobby who have not pressed Ready yet. The race cannot start while there are any. */
+export function notReady(players, hostId = null) {
+  return players.filter((p) => p.status === 'lobby' && !p.ready && p.id !== hostId);
 }
 
 export const raceInProgress = (players) => players.some((p) => p.status === 'racing');
