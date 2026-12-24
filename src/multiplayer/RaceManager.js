@@ -238,7 +238,7 @@ export class RaceManager extends Emitter {
       // Chequered flag: the driver keeps the wheel, the car slows itself down.
       inp = { throttle: 0, brake: car.vf > 140 ? 0.5 : 0, steer: this.input.steer, handbrake: false, boost: false };
     }
-    const auto = this._pitControl(me, simT);
+    const auto = this._pitControl(me, simT, inp);
     if (auto) inp = auto;
     let impact = 0;
     if (this.pit.phase === 'stopped') {
@@ -250,14 +250,15 @@ export class RaceManager extends Emitter {
       car.skidding = false;
       car.derive();
     } else {
-      impact = stepCar(car, inp, this.track, PHYS.FIXED_DT, auto ? 1.6 : this.sensitivity);
+      impact = stepCar(car, inp, this.track, PHYS.FIXED_DT, this.sensitivity);
     }
     this._ride(car, car.near);
-    const pitting = this.pit.phase !== 'none' || this.track.onPitLane(car.near);
+    // Cars pass through each other anywhere on the pit tarmac.
+    const pitting = this.pit.phase !== 'none' || this.track.onPitLane(car.near, true);
     for (const e of this.entries.values()) {
       if (e.isMe || e.dnf || e.lagBase === null) continue;
       // No contact in the pit lane, or between the bridge and the road under it.
-      if (pitting || this.track.onPitLane(e.near) || Math.abs(car.z - e.car.z) > 20) continue;
+      if (pitting || this.track.onPitLane(e.near, true) || Math.abs(car.z - e.car.z) > 20) continue;
       impact = Math.max(impact, resolveCarCar(car, e.car));
     }
     if (impact > 40) this.emit('impact', impact);
@@ -265,7 +266,8 @@ export class RaceManager extends Emitter {
     const crossTime = me.tracker.update(car.near.s, simT);
     if (crossTime !== null && !me.finished) {
       const n = me.tracker.crossings;
-      if (n >= this.laps + 1) {
+      // In hard mode the flag only counts once the pit stop has been made.
+      if (n >= this.laps + 1 && (this.mode !== 'hard' || me.pits > 0)) {
         this._finish(me, crossTime);
       } else if (n > 1) {
         const times = me.tracker.crossTimes;
@@ -283,22 +285,15 @@ export class RaceManager extends Emitter {
 
   // --- pit stops (hard mode) ----------------------------------------------
 
-  /** True while I may still stop: one stop per race, and never on the final lap. */
+  /** True while I still owe the stop: one stop per race, on any lap before the finish. */
   get canPit() {
     const me = this.me;
-    return this.mode === 'hard' && !!me && me.pits === 0 && !me.finished && me.tracker.crossings < this.laps + (this.pit.owed ? 1 : 0);
+    return this.mode === 'hard' && !!me && me.pits === 0 && !me.finished;
   }
 
-  /** True on the lap before the last when I still owe the stop: the car will pit by itself. */
+  /** True from the final lap on while the stop is still owed: without it the finish does not count. */
   get mustPit() {
-    return this.canPit && this.me.tracker.crossings >= this.laps - 1;
-  }
-
-  /** Ask for (or cancel) a stop at the end of this lap. */
-  requestPit(on = !this.pit.request) {
-    if (!this.canPit || this.pit.phase !== 'none') return;
-    this.pit.request = !!on;
-    this.emit('pit', this.pit);
+    return this.canPit && this.me.tracker.crossings >= this.laps;
   }
 
   /** The pit crew is done (the mini-game was completed): leave when the minimum time is up. */
@@ -307,85 +302,62 @@ export class RaceManager extends Emitter {
   }
 
   /**
-   * While pitting the car drives itself: along the pit lane at the speed limit, to a
-   * stop in the box, and out again. Returns the controls to use, or null when the
-   * driver has the car.
+   * The driver steers into and out of the pits. On the pit road the car only holds the
+   * speed limit, and a car that still owes its stop is braked to a halt in the pit box.
+   * Returns the controls to use, or null when nothing is changed.
+   * Phases: none -> in (on the pit road, stop owed) -> stopped -> out (leaving) -> none.
    */
-  _pitControl(me, simT) {
+  _pitControl(me, simT, inp) {
     const tr = this.track;
     const p = tr.pit;
     const st = this.pit;
     if (this.mode !== 'hard' || !p) return null;
+    const set = (phase) => {
+      if (st.phase === phase) return;
+      st.phase = phase;
+      this.emit('pit', st);
+    };
     if (me.finished) {
-      // Crossed the finish line in the pit lane: the stop is over.
-      if (st.phase !== 'none') {
-        st.phase = 'none';
-        this.emit('pit', st);
-      }
+      set('none');
       return null;
     }
     const car = me.car;
-    const ds = tr.lineDs(car.near.s);
-
-    if (st.phase === 'none') {
-      if (!this.canPit) return null; // already stopped, or on the final lap: the pit lane is closed to me
-      // Only take over while there is still room to slow down for the entry road; a later request waits a lap.
-      const room = 30 + Math.max(0, car.speed * car.speed - PIT.ENTRY_SPEED * PIT.ENTRY_SPEED) / (2 * PIT.ENTRY_BRAKE);
-      const approaching = ds >= -p.before - PIT.APPROACH && ds < -p.before - room && me.tracker.crossings >= 1;
-      const droveIn = tr.onPitLane(car.near) && ds < p.boxDs - 30;
-      if (!droveIn && !((st.request || this.mustPit) && approaching)) return null;
-      st.phase = 'in';
-      st.request = false;
-      this.emit('pit', st);
-    }
+    const HOLD = { throttle: 0, brake: 1, steer: 0, handbrake: false, boost: false };
     if (st.phase === 'stopped') {
-      if (st.release && simT - st.stopT >= PIT.MIN_STOP_MS) {
-        st.phase = 'out';
-        st.release = false;
-        me.pits++;
-        this.emit('pit', st);
-      } else {
-        return { throttle: 0, brake: 1, steer: 0, handbrake: false, boost: false };
-      }
+      if (!(st.release && simT - st.stopT >= PIT.MIN_STOP_MS)) return HOLD;
+      st.release = false;
+      me.pits++;
+      set('out');
     }
-
-    // Aim at a point further down the pit lane line.
-    const look = 50 + car.speed * 0.22;
-    const q = tr.pointAt(car.near.s + look, this._pitPoint || (this._pitPoint = {}));
-    const off = tr.pitOffset(ds + look);
-    const da = wrapAngle(Math.atan2(q.y + q.tx * off - car.y, q.x - q.ty * off - car.x) - car.angle);
-    let target = PIT.SPEED;
-    if (st.phase === 'in') {
-      if (ds < p.after && tr.pitAt(ds, this._pitQ || (this._pitQ = {})).split && !tr.onPitLane(car.near)) {
-        // Still on the track side where the pit wall starts: give the car
-        // back and try again next lap. A forced stop that was missed is still owed.
-        if (this.mustPit) st.owed = true;
-        st.phase = 'none';
-        st.request = true;
-        this.emit('pit', st);
-        return null;
-      }
-      const toBox = p.boxDs - ds;
-      if (toBox <= 0.5 || ds > 0) {
-        st.phase = 'stopped';
+    if (!tr.onPitLane(car.near)) {
+      set('none');
+      return null;
+    }
+    const ds = tr.lineDs(car.near.s);
+    const toBox = p.boxDs - ds;
+    const stopping = me.pits === 0 && toBox > -PIT.OVERRUN;
+    set(stopping ? 'in' : me.pits > 0 ? 'out' : 'none');
+    let cap = ds < p.fastDs ? PIT.SPEED : Infinity;
+    if (stopping) {
+      if (toBox <= 0.5) {
+        // In the box: stand still once the car is slow enough, brake hard until then.
+        if (car.speed > 30) return { ...HOLD, steer: inp.steer };
         st.stopT = simT;
         st.release = false;
-        this.emit('pit', st);
-        return { throttle: 0, brake: 1, steer: 0, handbrake: false, boost: false };
+        set('stopped');
+        return HOLD;
       }
-      if (ds < p.slowDs) target = Math.sqrt(PIT.SPEED * PIT.SPEED + 2 * 600 * (p.slowDs - ds)); // slow down for the speed limit line
-      // Slow enough at the start of the entry road to turn in from anywhere on the track.
-      target = Math.min(target, Math.sqrt(PIT.ENTRY_SPEED * PIT.ENTRY_SPEED + 2 * PIT.ENTRY_BRAKE * Math.max(0, -p.before - ds)));
-      target = Math.min(target, Math.max(14, Math.sqrt(2 * 300 * Math.max(0, toBox - 3))));
-    } else if (ds > p.after - 10 && ds < p.after + 400) {
-      st.phase = 'none';
-      this.emit('pit', st);
-      return null;
-    } else if (ds > p.fastDs) {
-      target = PHYS.VTOP; // past the end of the speed limit: accelerate down the exit road
+      cap = Math.min(cap, Math.max(14, Math.sqrt(2 * 300 * Math.max(0, toBox - 3))));
     }
-    const err = target - car.vf;
-    return { throttle: err > 0 ? clamp(err / 40, 0, 1) : 0, brake: err < -4 ? clamp(-err / 25, 0, 1) : 0, steer: clamp(da * 3, -1, 1), handbrake: false, boost: false };
+    if (cap === Infinity) return null;
+    const over = car.vf - cap;
+    return {
+      throttle: Math.min(inp.throttle || 0, clamp(-over / 40, 0, 1)),
+      brake: Math.max(inp.brake || 0, over > 4 ? clamp(over / 25, 0, 1) : 0),
+      steer: inp.steer || 0,
+      handbrake: false,
+      boost: false,
+    };
   }
 
   // --- network ------------------------------------------------------------

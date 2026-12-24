@@ -175,27 +175,22 @@ modeNote();
 const pitGame = initPitGame(app);
 app.pitGame = pitGame;
 const pitNote = $('#pit-note');
-const pitBtn = $('#hud-pit');
 const renderPit = () => {
   const r = app.race;
   const hard = r.mode === 'hard' && r.active && r.me && !r.me.finished;
-  pitBtn.classList.toggle('hidden', !hard || !r.canPit);
   pitNote.classList.toggle('hidden', !hard);
   if (!hard) return;
   const st = r.pit;
-  pitBtn.classList.toggle('on', st.request);
-  pitBtn.disabled = st.phase !== 'none';
   let text = '';
-  if (st.phase === 'in') text = 'Pit lane: the car drives itself';
-  else if (st.phase === 'stopped') text = '';
-  else if (st.phase === 'out') text = 'Pit stop done';
-  else if (st.request) text = 'Pitting at the end of this lap';
+  if (st.phase === 'stopped') text = '';
   else if (r.me.pits > 0) text = 'Pit stop done';
-  else if (r.mustPit) text = 'Last chance: the car will pit by itself this lap';
-  else text = app.touch ? 'Pit stop required: tap PIT' : 'Pit stop required: press P';
+  else if (st.phase === 'in') text = 'Pit lane: stop in the yellow box';
+  else if (r.me.tracker.crossings > r.laps) text = 'No pit stop: finish not counted. Pit, then cross the line';
+  else if (r.mustPit) text = 'Final lap: pit now or your finish will not count';
+  else text = 'You must pit before the end of the race';
   pitNote.textContent = text;
-  pitNote.classList.toggle('done', r.me.pits > 0 && st.phase === 'none');
-  pitNote.classList.toggle('warn', r.mustPit);
+  pitNote.classList.toggle('done', r.me.pits > 0);
+  pitNote.classList.toggle('warn', r.mustPit && st.phase === 'none');
 };
 app.race.on('pit', (st) => {
   if (st.phase === 'stopped') {
@@ -205,16 +200,6 @@ app.race.on('pit', (st) => {
   }
   renderPit();
 });
-const togglePit = () => {
-  if (!app.race.canPit || app.race.phase !== 'racing') return;
-  app.audio.play('click');
-  app.race.requestPit();
-};
-pitBtn.addEventListener('click', togglePit);
-window.addEventListener('keydown', (e) => {
-  if (e.code === 'KeyP' && !e.repeat && currentScreen() === 'game') togglePit();
-});
-
 app.connectRoom = async (kind, code) => {
   if (!app.backend) {
     showSetupHelp();

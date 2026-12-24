@@ -40,9 +40,7 @@ export const PIT = {
   TYRES: 4, // tyres to hit in the pit stop game
   MIN_STOP_MS: 1300, // shortest possible stop
   SEEN_STOP_MS: 800, // how long other players must see a car standing in the pits
-  APPROACH: 450, // the pit autopilot takes over at most this far before the pit entry
-  ENTRY_SPEED: 240, // speed the autopilot wants at the start of the entry road
-  ENTRY_BRAKE: 800, // braking it counts on to get there
+  OVERRUN: 140, // a car that brakes late may come to rest this far past the box and still be served
 };
 
 export const DESIGNS = [

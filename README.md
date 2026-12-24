@@ -42,12 +42,12 @@ All three are hand-drawn approximations that follow the corner sequence and over
 
 In hard mode:
 
-- Press **P** (or the **PIT** button) to stop at the end of the current lap, or simply drive into the pit lane before the pit box. From there the car drives itself: pit lane speed limit, stop in the yellow box, and back out.
+- Steer into the pit lane yourself, on any lap. There is no automatic pit stop. On the pit road the car holds the speed limit and brakes itself to a halt in the yellow box; the steering stays with the driver.
 - While the car is stopped, tyres are thrown up on screen. Hit four of them (click, tap or swipe through them; Space also works, more slowly). The faster you are, the less time you lose. The shortest possible stop is 1.3 seconds.
-- One stop per race, and it must be made before the final lap. A driver who has not stopped by the lap before the last is taken into the pits automatically at the end of that lap. After the stop, and on the final lap, the pit lane does nothing.
 - Hard races are at least 2 laps.
-- The pit lane is a road of its own: it leaves the track before the start straight, runs behind a pit wall past the pit box, and rejoins after the line. The speed limit applies between the two white lines across it.
-- Cars do not collide with each other in the pit lane.
+- One stop per race, any time before the finish, including the final lap. A driver who crosses the line after the final lap without having stopped is not classified until they have pitted and crossed the line again. The HUD warns about this all race long.
+- The pit lane is a road of its own: it leaves the track before the start straight, passes the pit box behind a pit wall, and rejoins after the line. The wall only starts just before the box, so a car that turns in late can still get across. The speed limit applies between the two white lines across it.
+- Cars pass through each other anywhere on the pit tarmac, so there are no crashes in the pits.
 - Other players' games only accept a finish from a car they watched standing still in the pit lane, so a modified client cannot skip the stop.
 
 The mode is chosen next to the circuit: on the main menu for practice, by the host in the lobby for a room.

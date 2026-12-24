@@ -14,7 +14,7 @@ import { RaceManager } from '../src/multiplayer/RaceManager.js';
 import { gridCandidates, raceInProgress, isValidCode } from '../src/multiplayer/PlayerManager.js';
 import { encodeState, decodeState } from '../src/multiplayer/NetworkSync.js';
 import { Hub } from './MemoryTransport.mjs';
-import { botInput } from './bot.mjs';
+import { botInput, makePitBot } from './bot.mjs';
 
 let T = 1_700_000_000_000;
 setClock(() => T);
@@ -287,7 +287,7 @@ async function run(hub, clients, ms, until) {
       if (c.paused) continue;
       c.room.update();
       if (c.race.active && c.race.me) {
-        c.race.input = c.cheat ? { throttle: 0 } : botInput(c.race.me.car, track, c.skill);
+        c.race.input = c.cheat ? { throttle: 0 } : c.race.mode === 'hard' ? (c.pitBot || (c.pitBot = makePitBot(c.race, track, () => true, c.skill)))() : botInput(c.race.me.car, track, c.skill);
         if (c.cheat) c.cheat(c);
       }
       c.race.update();
@@ -648,7 +648,7 @@ for (const def of TRACKS) {
 }
 
 /** One car alone, driven by the test driver, on its own track and clock. */
-function soloRace(map, mode, laps, onLap, fromGo = false) {
+function soloRace(map, mode, laps, wants = () => true, maxSeconds = 400) {
   const t = new Track(map);
   const race = new RaceManager(t);
   let now = 5_000_000;
@@ -665,14 +665,18 @@ function soloRace(map, mode, laps, onLap, fromGo = false) {
     if (st.phase === 'out') log.stopMs = now - stoppedAt;
   });
   race.on('impact', (v) => race.pit.phase !== 'none' && (log.impacts++, process.env.PITDBG && console.log('impact', v, race.pit.phase, t.lineDs(race.me.car.near.s), race.me.car.near.lat, race.me.car.speed)));
-  race.on('lap', (l) => onLap && onLap(race, l));
-  race.on('go', () => fromGo && onLap(race));
+  log.laps = 0;
+  race.on('lap', () => log.laps++);
   race.on('finish', (f) => (log.finished = f));
   race.startSolo({ name: 'Solo', color: 'teal', design: 'arrow' }, laps, map, mode);
-  for (let i = 0; i < 400 * 60 && !log.finished; i++) {
+  const drive = makePitBot(race, t, wants);
+  for (let i = 0; i < maxSeconds * 60 && !log.finished; i++) {
     now += TICK;
-    race.input = botInput(race.me.car, t, 1);
+    race.input = drive();
     race.update();
+    const car = race.me.car;
+    if (race.pit.phase === 'stopped') assert.ok(t.onPitLane(car.near) && Math.abs(t.lineDs(car.near.s) - t.pit.boxDs) < 40, 'stands in the pit box');
+    else if (mode === 'hard' && t.onPitLane(car.near) && t.lineDs(car.near.s) > t.pit.boxDs - 150 && t.lineDs(car.near.s) < t.pit.fastDs) log.fastest = Math.max(log.fastest || 0, car.speed);
   }
   for (let i = 0; i < 5; i++) {
     now += TICK;
@@ -682,14 +686,15 @@ function soloRace(map, mode, laps, onLap, fromGo = false) {
 }
 
 for (const def of TRACKS) {
-  await test(`${def.name}: a driver who has not stopped is taken into the pits on the lap before the last, then finishes`, () => {
-    const log = soloRace(def.id, 'hard', 2);
+  await test(`${def.name}: a driver who steers into the pits is held to the speed limit, stopped in the box and finishes`, () => {
+    const log = soloRace(def.id, 'hard', 2, (race) => race.me.tracker.crossings === 1);
     assert.ok(log.finished, 'finished the race');
     assert.deepEqual(log.phases.filter((x, i, a) => x !== a[i - 1]), ['in', 'stopped', 'out', 'none']);
     assert.equal(log.race.me.pits, 1);
-    assert.equal(log.pitLap, 1, 'stopped on lap 1 of 2, not on the final lap');
+    assert.equal(log.pitLap, 1);
     assert.ok(log.stopMs >= PIT.MIN_STOP_MS - 20, `stood still for ${log.stopMs} ms`);
-    assert.equal(log.impacts, 0, 'the autopilot did not hit a wall');
+    assert.ok(log.fastest <= PIT.SPEED + 6, `speed limit held (${log.fastest.toFixed(0)})`);
+    assert.equal(log.impacts, 0, 'no wall hit on the way through');
     console.log(`       (${def.name}: 2 laps with a stop ${(log.finished.time / 1000).toFixed(2)}s)`);
   });
 }
@@ -699,185 +704,78 @@ await test('normal mode: no pit stop is asked for or made', () => {
   assert.deepEqual(log.phases, []);
   assert.equal(log.race.me.pits, 0);
 });
-await test('asking for a stop on lap 1 of 5 works; only one stop is ever made', () => {
-  const log = soloRace('suzuka', 'hard', 5, (race) => race.requestPit(true), true);
-  assert.ok(log.finished);
-  assert.equal(log.race.me.pits, 1, 'exactly one stop, although a stop was asked for on every lap');
-  assert.equal(log.pitLap, 1, 'made on the lap it was asked for');
-  assert.equal(log.phases.filter((x) => x === 'stopped').length, 1);
-  assert.equal(log.race.pit.request, false, 'later requests are ignored');
+await test('there is no automatic pit stop: a driver who never steers in is never taken in', () => {
+  const log = soloRace('suzuka', 'hard', 2, () => false, 150);
+  assert.deepEqual(log.phases, [], 'the car was never touched');
+  assert.equal(log.race.me.pits, 0);
+  assert.equal(log.finished, null, 'and the finish does not count without the stop');
+  assert.ok(log.race.me.tracker.crossings > 3, 'although the line was crossed after the final lap');
+  assert.ok(log.race.mustPit);
 });
-await test('no pit stop on the final lap, even for a driver who steers into the pit lane', () => {
+await test('the stop may be made on the final lap', () => {
+  const log = soloRace('suzuka', 'hard', 3, (race) => race.me.tracker.crossings === 3);
+  assert.ok(log.finished);
+  assert.equal(log.pitLap, 3, 'stopped on lap 3 of 3');
+  assert.equal(log.race.me.tracker.crossings, 4, 'finished at the end of that lap');
+});
+await test('a driver who crosses the line without a stop can still pit on a later lap and then finishes', () => {
+  const log = soloRace('suzuka', 'hard', 2, (race) => race.me.tracker.crossings >= 3);
+  assert.ok(log.finished, 'classified after the late stop');
+  assert.equal(log.pitLap, 3);
+  assert.equal(log.race.me.tracker.crossings, 4);
+});
+await test('only one stop is served: driving through the pits again only costs time', () => {
+  const log = soloRace('suzuka', 'hard', 3, () => true);
+  assert.ok(log.finished);
+  assert.equal(log.race.me.pits, 1);
+  assert.equal(log.pitLap, 1);
+  assert.equal(log.phases.filter((x) => x === 'stopped').length, 1);
+});
+await test('cars pass through each other on the pit road and collide on the track', async () => {
   const t = new Track('suzuka');
   const race = new RaceManager(t);
   let now = 9_000_000;
   race.clock = () => now;
-  const phases = [];
-  race.on('pit', (st) => phases.push(st.phase));
-  race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 2, 'suzuka', 'hard');
+  let hits = 0;
+  race.on('impact', () => hits++);
+  race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 3, 'suzuka', 'hard');
   for (let i = 0; i < 400; i++) {
     now += TICK;
     race.update();
   }
-  const me = race.me;
-  me.pits = 1; // stop already made
-  me.tracker.crossings = 2; // final lap
-  assert.equal(race.canPit, false);
-  race.requestPit(true);
-  assert.equal(race.pit.request, false);
-  // Put the car on the pit lane ahead of the box and drive along it.
-  const p = t.pit;
-  const q = t.pointAt(t.length + p.boxDs - 200);
-  me.car.x = q.x - q.ty * p.side * p.lane;
-  me.car.y = q.y + q.tx * p.side * p.lane;
-  me.car.angle = Math.atan2(q.ty, q.tx);
-  me.car.hint = q.idx;
-  for (let i = 0; i < 240; i++) {
-    now += TICK;
-    race.input = { throttle: 1, brake: 0, steer: 0 };
-    race.update();
-  }
-  assert.deepEqual(phases, [], 'the pit lane did nothing');
-  assert.ok(me.car.speed > 250, 'the car was not slowed or stopped');
-});
-await test('a car that misses the pit entry is given back to the driver and pits on the next lap', () => {
-  const t = new Track('suzuka');
-  const race = new RaceManager(t);
-  let now = 7_000_000;
-  race.clock = () => now;
-  const phases = [];
-  race.on('pit', (st) => {
-    phases.push(st.phase);
-    if (st.phase === 'stopped') race.pitDone();
-  });
-  let finished = null;
-  race.on('finish', (f) => (finished = f));
-  race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 4, 'suzuka', 'hard');
   const p = t.pit;
   const me = race.me;
-  let forced = false;
-  let missedAt = null;
-  for (let i = 0; i < 500 * 60 && !finished; i++) {
-    now += TICK;
-    race.input = botInput(me.car, t, 1);
-    const ds = t.lineDs(me.car.near.s);
-    // Lap 1: the car is already past the start of the pit wall, on the track, when the stop starts.
-    if (!forced && me.tracker.crossings === 1 && ds > p.wallDs + 5 && ds < 0) {
-      forced = true;
-      race.pit.phase = 'in';
+  me.pits = 1;
+  const place = (car, ds, lat, v) => {
+    const q = t.pointAt(t.length + ds);
+    car.x = q.x - q.ty * lat;
+    car.y = q.y + q.tx * lat;
+    car.angle = Math.atan2(q.ty, q.tx);
+    car.vx = q.tx * v;
+    car.vy = q.ty * v;
+    car.hint = q.idx;
+    t.nearest(car.x, car.y, q.idx, car.near);
+  };
+  // A second car standing in the pit box, as another player would be.
+  const other = new Car('o', 'Other', 'blue', 'arrow');
+  const entry = { isMe: false, dnf: false, lagBase: 0, car: other, near: other.near, buf: [], tracker: { crossings: 1 } };
+  race.entries.set('o', entry);
+  for (const [lat, expectHit] of [[p.side * p.lane, false], [0, true]]) {
+    place(other, p.boxDs, lat, 0);
+    other.z = 0;
+    place(me.car, p.boxDs - 60, lat, 150);
+    let minGap = Infinity;
+    for (let i = 0; i < 120; i++) {
+      race.input = { throttle: 0.3, brake: 0, steer: 0, handbrake: false, boost: false };
+      race._stepMe(now);
+      now += 1000 / 120;
+      place(other, p.boxDs, lat, 0);
+      minGap = Math.min(minGap, Math.hypot(me.car.x - other.x, me.car.y - other.y));
     }
-    race.update();
-    if (forced && missedAt === null && race.pit.phase === 'none') missedAt = t.lineDs(me.car.near.s);
+    if (expectHit) assert.ok(minGap > 20, `on the track the cars bounce off each other (gap ${minGap.toFixed(1)})`);
+    else assert.ok(minGap < 6, `in the pits the car drives straight through the other one (gap ${minGap.toFixed(1)})`);
   }
-  assert.ok(forced && missedAt !== null && missedAt < p.boxDs, `handed back before the box (at ${missedAt})`);
-  assert.ok(finished, 'finished the race');
-  assert.equal(me.pits, 1, 'made the stop on a later lap');
-  assert.equal(phases.filter((x) => x === 'stopped').length, 1, 'never stopped on the track');
-});
-await test('the car does not take over when the stop is asked for too late to reach the entry', () => {
-  const t = new Track('suzuka');
-  const race = new RaceManager(t);
-  let now = 8_000_000;
-  race.clock = () => now;
-  let stops = 0;
-  let stopLap = 0;
-  race.on('pit', (st) => {
-    if (st.phase === 'stopped') {
-      stops++;
-      stopLap = race.me.tracker.crossings;
-      assert.ok(t.onPitLane(race.me.car.near), 'stopped on the pit road');
-      race.pitDone();
-    }
-  });
-  let finished = null;
-  race.on('finish', (f) => (finished = f));
-  race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 4, 'suzuka', 'hard');
-  const p = t.pit;
-  let asked = false;
-  for (let i = 0; i < 500 * 60 && !finished; i++) {
-    now += TICK;
-    race.input = botInput(race.me.car, t, 1);
-    const ds = t.lineDs(race.me.car.near.s);
-    if (!asked && race.me.tracker.crossings === 1 && ds > -p.before + 20 && ds < 0) {
-      asked = true;
-      race.requestPit(true);
-    }
-    race.update();
-  }
-  assert.ok(asked && finished);
-  assert.equal(stops, 1);
-  assert.equal(stopLap, 2, 'stopped a lap later');
-});
-for (const def of TRACKS) {
-  await test(`${def.name}: the autopilot reaches the pit road from the far side of the track at full speed`, () => {
-    for (const v0 of [300, 520, 680, 820]) {
-      const t = new Track(def.id);
-      const race = new RaceManager(t);
-      let now = 6_000_000;
-      race.clock = () => now;
-      const phases = [];
-      race.on('pit', (st) => phases.push(st.phase));
-      race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 3, def.id, 'hard');
-      for (let i = 0; i < 400; i++) {
-        now += TICK;
-        race.update();
-      }
-      assert.equal(race.phase, 'racing');
-      const p = t.pit;
-      const me = race.me;
-      me.tracker.crossings = 1;
-      // Latest moment the car may take over, on the far edge of the asphalt, flat out.
-      const room = 40 + Math.max(0, v0 * v0 - PIT.ENTRY_SPEED ** 2) / (2 * PIT.ENTRY_BRAKE);
-      assert.ok(room < PIT.APPROACH, 'a forced stop always has room');
-      const q = t.pointAt(t.length - p.before - room);
-      const lat = -p.side * (t.half - 14);
-      me.car.x = q.x - q.ty * lat;
-      me.car.y = q.y + q.tx * lat;
-      me.car.angle = Math.atan2(q.ty, q.tx);
-      me.car.vx = q.tx * v0;
-      me.car.vy = q.ty * v0;
-      me.car.hint = q.idx;
-      race.requestPit(true);
-      for (let i = 0; i < 60 * 12 && race.pit.phase !== 'stopped'; i++) {
-        now += TICK;
-        race.input = { throttle: 1, brake: 0, steer: 0, handbrake: false, boost: false };
-        race.update();
-      }
-      assert.equal(race.pit.phase, 'stopped', `reached the box from ${v0} (phases ${phases.join(',')})`);
-      assert.ok(t.onPitLane(me.car.near), 'standing on the pit road');
-    }
-  });
-}
-await test('a car still in the middle of the track past the start of the entry is steered across the open apron to the pit box', () => {
-  for (const def of TRACKS) {
-    const t = new Track(def.id);
-    const race = new RaceManager(t);
-    let now = 6_500_000;
-    race.clock = () => now;
-    race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 3, def.id, 'hard');
-    for (let i = 0; i < 400; i++) {
-      now += TICK;
-      race.update();
-    }
-    const p = t.pit;
-    const me = race.me;
-    me.tracker.crossings = 1;
-    const q = t.pointAt(t.length - p.before + p.turn - 120);
-    me.car.x = q.x;
-    me.car.y = q.y;
-    me.car.angle = Math.atan2(q.ty, q.tx);
-    me.car.vx = q.tx * 200;
-    me.car.vy = q.ty * 200;
-    me.car.hint = q.idx;
-    t.nearest(me.car.x, me.car.y, q.idx, me.car.near);
-    race.pit.phase = 'in';
-    for (let i = 0; i < 60 * 12 && race.pit.phase === 'in'; i++) {
-      now += TICK;
-      race.update();
-    }
-    assert.equal(race.pit.phase, 'stopped', `${def.name}: reached the box`);
-    assert.ok(t.onPitLane(me.car.near), 'standing on the pit road');
-  }
+  race.abort();
 });
 await test('a hard race is at least two laps', () => {
   const t = new Track('suzuka');
