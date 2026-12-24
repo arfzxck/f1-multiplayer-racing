@@ -37,7 +37,8 @@ export const TRACKS = [
       { x: 3220, y: 1370, r: 90 },
     ],
     // The back straight crosses over the lap on a bridge
-    bridge: { from: { x: 1950, y: 2000 }, to: { x: 3006, y: 1906 }, cross: { x: 2500, y: 2000 }, ramp: 380, height: 62 },
+    // Long, gentle ramps: up along the straight, down through the fast left.
+    bridge: { from: { x: 1530, y: 2000 }, to: { x: 3100, y: 1640 }, cross: { x: 2500, y: 2000 }, rampUp: 800, rampDown: 650, height: 62 },
     pit: { side: 1, before: 900, after: 400, outer: 150 },
     theme: { ground: '#226a2d', verge: 0x2f8a3d, trees: 380 },
     grandstands: [

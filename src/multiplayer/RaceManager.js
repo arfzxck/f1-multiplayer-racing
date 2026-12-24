@@ -113,6 +113,8 @@ export class RaceManager extends Emitter {
     // Everyone races on the circuit the host announced.
     if (TRACK_IDS.includes(msg.map) && msg.map !== this.track.id) this.track.load(msg.map);
     this.mode = MODE_IDS.includes(msg.mode) && this.track.pit ? msg.mode : 'normal';
+    // The stop has to be made before the final lap, so a hard race needs at least two laps.
+    if (this.mode === 'hard' && this.laps < 2) this.laps = 2;
     this.pit = { phase: 'none', request: false, stopT: 0, release: false };
     this.localStart = localStart;
     this.phase = 'countdown';
@@ -203,7 +205,12 @@ export class RaceManager extends Emitter {
 
     for (const e of this.entries.values()) {
       if (e.isMe) continue;
-      if (e.lagBase !== null) e.buf.sample(rt - e.lagBase - NET.INTERP_DELAY_MS, e.car);
+      if (e.lagBase !== null) {
+        e.buf.sample(rt - e.lagBase - NET.INTERP_DELAY_MS, e.car);
+        // Where the car is drawn, which is slightly behind the last position received.
+        e.vHint = this.track.nearest(e.car.x, e.car.y, e.vHint ?? e.hint, e.vNear || (e.vNear = {})).idx;
+        this._ride(e.car, e.vNear);
+      }
       this._settleFinish(e, rt);
       if (!e.connected && !e.finished && !e.dnf && t - e.dcAt > RACE.DC_GRACE_MS) {
         e.dnf = true;
@@ -245,7 +252,7 @@ export class RaceManager extends Emitter {
     } else {
       impact = stepCar(car, inp, this.track, PHYS.FIXED_DT, auto ? 1.6 : this.sensitivity);
     }
-    car.z = this.track.hgt[car.near.idx];
+    this._ride(car, car.near);
     const pitting = this.pit.phase !== 'none' || this.track.onPitLane(car.near);
     for (const e of this.entries.values()) {
       if (e.isMe || e.dnf || e.lagBase === null) continue;
@@ -267,17 +274,29 @@ export class RaceManager extends Emitter {
     }
   }
 
+  /** Put the car on the road surface: height and nose-up angle on bridges. */
+  _ride(car, near) {
+    const sf = this.track.surfaceAt(near, this._sf || (this._sf = {}));
+    car.z = sf.z;
+    car.pitch = Math.atan(sf.slope * (Math.cos(car.angle) * near.tx + Math.sin(car.angle) * near.ty));
+  }
+
   // --- pit stops (hard mode) ----------------------------------------------
 
-  /** True when I still owe a stop and this is my last chance to make it. */
-  get mustPit() {
+  /** True while I may still stop: one stop per race, and never on the final lap. */
+  get canPit() {
     const me = this.me;
-    return this.mode === 'hard' && !!me && me.pits === 0 && !me.finished && me.tracker.crossings >= this.laps;
+    return this.mode === 'hard' && !!me && me.pits === 0 && !me.finished && me.tracker.crossings < this.laps;
+  }
+
+  /** True on the lap before the last when I still owe the stop: the car will pit by itself. */
+  get mustPit() {
+    return this.canPit && this.me.tracker.crossings >= this.laps - 1;
   }
 
   /** Ask for (or cancel) a stop at the end of this lap. */
   requestPit(on = !this.pit.request) {
-    if (this.mode !== 'hard' || this.pit.phase !== 'none') return;
+    if (!this.canPit || this.pit.phase !== 'none') return;
     this.pit.request = !!on;
     this.emit('pit', this.pit);
   }
@@ -309,6 +328,7 @@ export class RaceManager extends Emitter {
     const ds = tr.lineDs(car.near.s);
 
     if (st.phase === 'none') {
+      if (!this.canPit) return null; // already stopped, or on the final lap: the pit lane is closed to me
       const approaching = ds >= -p.before - PIT.APPROACH && ds < -p.before + 150 && me.tracker.crossings >= 1;
       const droveIn = tr.onPitLane(car.near) && ds < p.boxDs - 30;
       if (!droveIn && !((st.request || this.mustPit) && approaching)) return null;
@@ -381,7 +401,6 @@ export class RaceManager extends Emitter {
     const near = this.track.nearest(snap.x, snap.y, e.hint, e.near);
     e.hint = near.idx;
     if (near.dist > this.track.maxLimit + 40) plausible = false; // outside the barriers
-    e.car.z = this.track.hgt[near.idx];
     // A pit stop only counts if we watched the car stand still on the pit lane.
     if (plausible && last && this.mode === 'hard' && this.track.onPitLane(near) && Math.hypot(snap.x - last.x, snap.y - last.y) < 6) {
       e.pitMs += Math.min(snap.t - last.t, 600);

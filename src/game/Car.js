@@ -10,6 +10,7 @@ export class Car {
     this.x = 0;
     this.y = 0;
     this.z = 0; // road height under the car (bridges)
+    this.pitch = 0; // nose up on a climb
     this.angle = 0;
     this.vx = 0;
     this.vy = 0;

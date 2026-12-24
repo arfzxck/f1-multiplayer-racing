@@ -540,10 +540,9 @@ export class Renderer3D {
         e = this._buildCar(car);
         this.cars.set(car.id, e);
       }
-      // Height follows the road (bridges), eased so network updates do not step.
-      e.z += ((car.z || 0) - e.z) * Math.min(1, dt * 14);
-      e.group.position.set(car.x, e.z, car.y);
-      e.group.rotation.y = -car.angle;
+      // Height and pitch follow the road (bridges).
+      e.group.position.set(car.x, car.z || 0, car.y);
+      e.group.rotation.set(0, -car.angle, car.pitch || 0, 'YZX');
       e.spin += (car.vf * dt) / 5.3;
       for (const w of e.wheels) {
         w.m.rotation.z = -e.spin;
@@ -735,8 +734,7 @@ export class Renderer3D {
       const shake = v.camera ? v.camera.shake * 0.25 : 0;
       const jx = (Math.random() - 0.5) * shake;
       const jy = (Math.random() - 0.5) * shake;
-      this.camZ += ((car.z || 0) - this.camZ) * Math.min(1, dt * 14);
-      const h = this.camZ;
+      const h = car.z || 0;
       if (o.mode === 'cockpit') {
         cam.position.set(car.x + fx * 4 + jx, 13.5 + jy + h, car.y + fy * 4);
         cam.lookAt(car.x + fx * 120, 4 + h, car.y + fy * 120);

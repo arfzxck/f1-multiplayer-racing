@@ -274,7 +274,7 @@ export class Track {
     const reach = this.limit + 30;
     for (let i = from; i <= to; i++) {
       const d = this.cum[i] - this.cum[from];
-      const u = clamp(Math.min(d, total - d) / br.ramp, 0, 1);
+      const u = clamp(Math.min(d / br.rampUp, (total - d) / br.rampDown), 0, 1);
       this.hgt[i] = br.height * u * u * (3 - 2 * u);
       for (let j = 0; j < this.n; j += 2) {
         if (j > from - 80 && j < to + 80) continue;
@@ -285,6 +285,22 @@ export class Track {
       }
     }
     this.bridge = { from, to, open, cross: br.cross };
+  }
+
+  /**
+   * Road height and gradient at a position returned by nearest(), interpolated between
+   * centreline samples so a car rides the ramps smoothly.
+   */
+  surfaceAt(near, out = {}) {
+    const n = this.n;
+    let i = near.idx;
+    if (this.cum[i] > near.s) i = (i - 1 + n) % n;
+    const j = (i + 1) % n;
+    const seg = this.cum[i + 1] - this.cum[i] || 1;
+    const u = clamp((near.s - this.cum[i]) / seg, 0, 1);
+    out.z = this.hgt[i] + (this.hgt[j] - this.hgt[i]) * u;
+    out.slope = (this.hgt[j] - this.hgt[i]) / seg;
+    return out;
   }
 
   /**

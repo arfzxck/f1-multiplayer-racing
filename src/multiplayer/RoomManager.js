@@ -284,6 +284,7 @@ export class RoomManager extends Emitter {
 
   setLaps(laps) {
     if (!this.isHost || !LAP_OPTIONS.includes(laps)) return;
+    if (this.mode === 'hard' && laps < 2) return; // the pit stop must come before the final lap
     this.laps = laps;
     this._update({ laps });
     this.emit('laps', laps);
@@ -303,6 +304,7 @@ export class RoomManager extends Emitter {
     this.mode = mode;
     this._update({ mode });
     this.emit('mode', mode);
+    if (mode === 'hard' && this.laps < 2) this.setLaps(2);
   }
 
   // --- messages -----------------------------------------------------------

@@ -56,7 +56,7 @@ export function initLobby(app) {
       const b = document.createElement('button');
       b.textContent = n;
       b.className = r.laps === n ? 'sel' : '';
-      b.disabled = !r.isHost;
+      b.disabled = !r.isHost || (r.mode === 'hard' && n < 2);
       b.addEventListener('click', () => {
         r.setLaps(n);
         renderLaps();

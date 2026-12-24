@@ -44,7 +44,8 @@ In hard mode:
 
 - Press **P** (or the **PIT** button) to stop at the end of the current lap, or simply drive into the pit lane before the pit box. From there the car drives itself: pit lane speed limit, stop in the yellow box, and back out.
 - While the car is stopped, tyres are thrown up on screen. Hit four of them (click, tap or swipe through them; Space also works, more slowly). The faster you are, the less time you lose. The shortest possible stop is 1.3 seconds.
-- A driver who has not stopped by the final lap is taken into the pits automatically before the finish line.
+- One stop per race, and it must be made before the final lap. A driver who has not stopped by the lap before the last is taken into the pits automatically at the end of that lap. After the stop, and on the final lap, the pit lane does nothing.
+- Hard races are at least 2 laps.
 - Cars do not collide with each other in the pit lane.
 - Other players' games only accept a finish from a car they watched standing still in the pit lane, so a modified client cannot skip the stop.
 

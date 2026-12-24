@@ -587,7 +587,7 @@ for (const def of TRACKS) {
 }
 
 /** One car alone, driven by the test driver, on its own track and clock. */
-function soloRace(map, mode, laps, onLap) {
+function soloRace(map, mode, laps, onLap, fromGo = false) {
   const t = new Track(map);
   const race = new RaceManager(t);
   let now = 5_000_000;
@@ -605,6 +605,7 @@ function soloRace(map, mode, laps, onLap) {
   });
   race.on('impact', () => race.pit.phase !== 'none' && log.impacts++);
   race.on('lap', (l) => onLap && onLap(race, l));
+  race.on('go', () => fromGo && onLap(race));
   race.on('finish', (f) => (log.finished = f));
   race.startSolo({ name: 'Solo', color: 'teal', design: 'arrow' }, laps, map, mode);
   for (let i = 0; i < 400 * 60 && !log.finished; i++) {
@@ -620,14 +621,15 @@ function soloRace(map, mode, laps, onLap) {
 }
 
 for (const def of TRACKS) {
-  await test(`${def.name}: a driver who has not stopped is taken into the pits on the final lap, then finishes`, () => {
-    const log = soloRace(def.id, 'hard', 1);
+  await test(`${def.name}: a driver who has not stopped is taken into the pits on the lap before the last, then finishes`, () => {
+    const log = soloRace(def.id, 'hard', 2);
     assert.ok(log.finished, 'finished the race');
     assert.deepEqual(log.phases.filter((x, i, a) => x !== a[i - 1]), ['in', 'stopped', 'out', 'none']);
     assert.equal(log.race.me.pits, 1);
+    assert.equal(log.pitLap, 1, 'stopped on lap 1 of 2, not on the final lap');
     assert.ok(log.stopMs >= PIT.MIN_STOP_MS - 20, `stood still for ${log.stopMs} ms`);
     assert.equal(log.impacts, 0, 'the autopilot did not hit a wall');
-    console.log(`       (${def.name}: 1 lap with a stop ${(log.finished.time / 1000).toFixed(2)}s)`);
+    console.log(`       (${def.name}: 2 laps with a stop ${(log.finished.time / 1000).toFixed(2)}s)`);
   });
 }
 await test('normal mode: no pit stop is asked for or made', () => {
@@ -636,15 +638,75 @@ await test('normal mode: no pit stop is asked for or made', () => {
   assert.deepEqual(log.phases, []);
   assert.equal(log.race.me.pits, 0);
 });
-await test('asking for a stop early works, and the final lap is then left alone', () => {
-  let asked = false;
-  const log = soloRace('suzuka', 'hard', 3, (race) => {
-    if (!asked) race.requestPit();
-    asked = true;
-  });
+await test('asking for a stop on lap 1 of 5 works; only one stop is ever made', () => {
+  const log = soloRace('suzuka', 'hard', 5, (race) => race.requestPit(true), true);
   assert.ok(log.finished);
-  assert.equal(log.race.me.pits, 1, 'exactly one stop');
-  assert.equal(log.pitLap, 2, 'made on the lap it was asked for');
+  assert.equal(log.race.me.pits, 1, 'exactly one stop, although a stop was asked for on every lap');
+  assert.equal(log.pitLap, 1, 'made on the lap it was asked for');
+  assert.equal(log.phases.filter((x) => x === 'stopped').length, 1);
+  assert.equal(log.race.pit.request, false, 'later requests are ignored');
+});
+await test('no pit stop on the final lap, even for a driver who steers into the pit lane', () => {
+  const t = new Track('suzuka');
+  const race = new RaceManager(t);
+  let now = 9_000_000;
+  race.clock = () => now;
+  const phases = [];
+  race.on('pit', (st) => phases.push(st.phase));
+  race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 2, 'suzuka', 'hard');
+  for (let i = 0; i < 400; i++) {
+    now += TICK;
+    race.update();
+  }
+  const me = race.me;
+  me.pits = 1; // stop already made
+  me.tracker.crossings = 2; // final lap
+  assert.equal(race.canPit, false);
+  race.requestPit(true);
+  assert.equal(race.pit.request, false);
+  // Put the car on the pit lane ahead of the box and drive along it.
+  const p = t.pit;
+  const q = t.pointAt(t.length + p.boxDs - 200);
+  me.car.x = q.x - q.ty * p.side * p.lane;
+  me.car.y = q.y + q.tx * p.side * p.lane;
+  me.car.angle = Math.atan2(q.ty, q.tx);
+  me.car.hint = q.idx;
+  for (let i = 0; i < 240; i++) {
+    now += TICK;
+    race.input = { throttle: 1, brake: 0, steer: 0 };
+    race.update();
+  }
+  assert.deepEqual(phases, [], 'the pit lane did nothing');
+  assert.ok(me.car.speed > 250, 'the car was not slowed or stopped');
+});
+await test('a hard race is at least two laps', () => {
+  const t = new Track('suzuka');
+  const race = new RaceManager(t);
+  race.clock = () => 1;
+  race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 1, 'suzuka', 'hard');
+  assert.equal(race.laps, 2);
+  race.abort();
+  race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 1, 'suzuka', 'normal');
+  assert.equal(race.laps, 1);
+});
+await test('the bridge is a smooth ride: no steps in height, gentle gradient', () => {
+  const t = new Track('suzuka');
+  const near = {};
+  const sf = {};
+  let prev = null;
+  let top = 0;
+  let steepest = 0;
+  for (let s = 0; s < t.length; s += 2) {
+    const q = t.pointAt(s);
+    t.nearest(q.x, q.y, q.idx, near);
+    t.surfaceAt(near, sf);
+    if (prev !== null) assert.ok(Math.abs(sf.z - prev) < 0.6, `height step of ${(sf.z - prev).toFixed(2)} at ${s}`);
+    prev = sf.z;
+    top = Math.max(top, sf.z);
+    steepest = Math.max(steepest, Math.abs(sf.slope));
+  }
+  assert.ok(top > 60, 'high enough to clear the road below');
+  assert.ok(steepest < 0.16, `steepest gradient ${(steepest * 100).toFixed(0)}%`);
 });
 await test('the new liveries are accepted like any other colour', () => {
   assert.equal(new Car('a', 'A', 'teal', 'arrow').color, 'teal');
@@ -668,7 +730,11 @@ await test('the new liveries are accepted like any other colour', () => {
     for (const k of three) k.room.setReady(true);
     await run(hub2, three, 600);
     const host = three[0];
-    assert.ok(host.race.hostStart(gridCandidates(host.room.players), 1, host.room.map, host.room.mode));
+    three[0].room.setLaps(1);
+    assert.equal(three[0].room.laps, 3, 'a 1-lap hard race cannot be chosen');
+    three[0].room.setLaps(2);
+    await run(hub2, three, 400);
+    assert.ok(host.race.hostStart(gridCandidates(host.room.players), host.room.laps, host.room.map, host.room.mode));
     const done = await run(hub2, three, 200000, () => three.every((k) => k.results));
     assert.ok(done, 'race ended for everyone');
     for (const k of three) {
