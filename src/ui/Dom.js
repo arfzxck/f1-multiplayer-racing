@@ -1,7 +1,7 @@
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
-const SCREENS = ['menu', 'play', 'lobby', 'howto', 'settings', 'results'];
+const SCREENS = ['menu', 'play', 'vsai', 'lobby', 'howto', 'settings', 'results'];
 let current = 'menu';
 export const currentScreen = () => current;
 

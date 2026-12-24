@@ -1,6 +1,9 @@
-import { COLORS, DESIGNS, colorById } from '../utils/Constants.js';
+import { COLORS, DESIGNS, LAP_OPTIONS, colorById } from '../utils/Constants.js';
+import { AI_LEVELS, aiLevel } from '../game/AIDriver.js';
+import { TRACKS } from '../game/Tracks.js';
+import { buildPicker } from './MapPicker.js';
 import { sanitizeName } from '../utils/Helpers.js';
-import { saveProfile } from '../utils/Storage.js';
+import { saveProfile, saveSettings } from '../utils/Storage.js';
 import { drawCarShape, paintCarPreview } from '../game/CarSprites.js';
 import { normalizeCode } from '../multiplayer/PlayerManager.js';
 import { $, $$, currentScreen, showScreen } from './Dom.js';
@@ -61,7 +64,7 @@ export function initMenu(app) {
       if (act === 'play' || act === 'create') openPlay('create');
       else if (act === 'join') openPlay('join');
       else if (act === 'practice') app.startPractice(false);
-      else if (act === 'vsai') app.startPractice(true);
+      else if (act === 'vsai') openVsAi();
       else if (act === 'howto') showScreen('howto');
       else if (act === 'settings') showScreen('settings');
     }),
@@ -138,7 +141,7 @@ export function initMenu(app) {
   const teamName = $('#team-name');
   let renderDesigns = () => {};
   const setTeam = () => (teamName.textContent = `Team: ${colorById(profile.color).team}`);
-  buildSwatches($('#color-picker'), () => profile.color, (id) => {
+  const renderColors = buildSwatches($('#color-picker'), () => profile.color, (id) => {
     profile.color = id;
     saveProfile(profile);
     setTeam();
@@ -200,11 +203,64 @@ export function initMenu(app) {
   codeInput.addEventListener('keydown', (e) => e.key === 'Enter' && go('join'));
   nick.addEventListener('keydown', (e) => e.key === 'Enter' && nick.blur());
 
+  // --- VS AI setup: difficulty, car and laps, then start ---
+  const s = app.settings;
+  const aiTeam = $('#ai-team-name');
+  let renderAiDesigns = () => {};
+  const setAiTeam = () => (aiTeam.textContent = 'Team: ' + colorById(profile.color).team);
+  const renderAiColors = buildSwatches($('#ai-color-picker'), () => profile.color, (id) => {
+    profile.color = id;
+    saveProfile(profile);
+    setAiTeam();
+    renderAiDesigns();
+  });
+  renderAiDesigns = buildDesigns($('#ai-design-picker'), () => profile.color, () => profile.design, (id) => {
+    profile.design = id;
+    saveProfile(profile);
+  });
+  const aiNote = () => ($('#ai-level-note').textContent = aiLevel(s.ai).blurb + '.');
+  const pick = (key) => (id) => {
+    app.audio.play('click');
+    s[key] = id;
+    saveSettings(s);
+    aiNote();
+  };
+  const renderAiLevel = buildPicker($('#ai-level'), AI_LEVELS, () => s.ai, () => true, pick('ai'));
+  // A hard race needs at least two laps (there is a pit stop to make).
+  const minLaps = () => (s.mode === 'hard' ? 2 : 1);
+  const lapOptions = LAP_OPTIONS.map((n) => ({ id: n, name: String(n), blurb: n + (n > 1 ? ' laps' : ' lap') }));
+  const lockLaps = () => {
+    for (const b of $$('#ai-laps button')) b.disabled = Number(b.textContent) < minLaps();
+  };
+  const renderAiLaps = buildPicker($('#ai-laps'), lapOptions, () => Math.max(s.aiLaps, minLaps()), () => true, (n) => {
+    pick('aiLaps')(Math.max(n, minLaps()));
+    setTimeout(lockLaps, 0);
+  });
+  $('#btn-vsai-start').addEventListener('click', () => {
+    app.audio.unlock();
+    app.audio.play('click');
+    s.aiLaps = Math.max(s.aiLaps, minLaps());
+    app.startPractice(true);
+  });
+  function openVsAi() {
+    renderAiColors();
+    renderAiDesigns();
+    renderAiLevel();
+    renderAiLaps();
+    lockLaps();
+    setAiTeam();
+    aiNote();
+    const track = TRACKS.find((t) => t.id === s.map) || TRACKS[0];
+    $('#ai-summary').textContent = 'You against five computer drivers on ' + track.name + ', ' + (s.mode === 'hard' ? 'hard mode (one pit stop)' : 'normal mode') + '. The circuit and mode are chosen on the main menu.';
+    showScreen('vsai');
+  }
+
   function openPlay(tab, code) {
     setTab(tab);
     if (code) codeInput.value = normalizeCode(code);
     $('#play-mode').textContent = app.backend === 'local' ? 'Local test mode: only tabs in this browser on this device can join.' : '';
     showScreen('play');
+    renderColors();
     renderDesigns();
     if (!nick.value) nick.focus();
   }

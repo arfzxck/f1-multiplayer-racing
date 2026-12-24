@@ -1,5 +1,5 @@
 import { DEFAULT_TRACK, TRACK_IDS } from '../game/Tracks.js';
-import { COLOR_IDS, DESIGN_IDS } from './Constants.js';
+import { COLOR_IDS, DESIGN_IDS, LAP_OPTIONS } from './Constants.js';
 import { AI_IDS, DEFAULT_AI } from '../game/AIDriver.js';
 import { clamp } from './Helpers.js';
 
@@ -35,6 +35,7 @@ export function loadSettings() {
     map: TRACK_IDS.includes(s.map) ? s.map : DEFAULT_TRACK,
     mode: s.mode === 'hard' ? 'hard' : 'normal',
     ai: AI_IDS.includes(s.ai) ? s.ai : DEFAULT_AI,
+    aiLaps: LAP_OPTIONS.includes(s.aiLaps) ? s.aiLaps : 3,
   };
 }
 export const saveSettings = (s) => write(SETTINGS_KEY, s);

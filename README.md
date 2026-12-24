@@ -55,7 +55,7 @@ The mode is chosen next to the circuit: on the main menu for practice, by the ho
 
 ## VS AI
 
-**VS AI** on the main menu starts a 3-lap race on your own against five computer drivers, on the circuit and in the mode chosen there. Nothing is sent over the network; the five cars are simulated in your browser.
+**VS AI** on the main menu opens a setup screen where you choose the difficulty, your car (colour and design) and the number of laps, then start a race on your own against five computer drivers. The circuit and the mode are the ones selected on the main menu. Nothing is sent over the network; the five cars are simulated in your browser.
 
 | Level | How it drives |
 | --- | --- |
