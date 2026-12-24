@@ -64,7 +64,7 @@ The mode is chosen next to the circuit: on the main menu for practice, by the ho
 | Hard | Quick and consistent, uses the boost, rarely slips up (three mistakes a race at most) |
 | F1 Driver | Professional: racing line, late braking, full use of the boost, one mistake a race at most |
 
-The computer drivers use the same car and controls as a player (throttle, brake, steering, boost) and go through the same physics, barriers, laps and, in hard mode, pit stop. A mistake is a corner taken too fast, so the car runs wide and loses time. They steer round slower cars and lift when there is no room. The logic is in `src/game/AIDriver.js`.
+The computer drivers use the same car and controls as a player (throttle, brake, steering, boost) and go through the same physics, barriers, laps and, in hard mode, pit stop. A mistake is a corner taken too fast, so the car runs wide and loses time. In VS AI the cars pass through each other, so there is no car-to-car contact and nobody can be punted off; the barriers are still solid. The logic is in `src/game/AIDriver.js`.
 
 ## Camera views
 

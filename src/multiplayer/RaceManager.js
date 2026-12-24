@@ -216,8 +216,8 @@ export class RaceManager extends Emitter {
       while (this.simT + FIXED_MS <= rt && steps < 60) {
         this._stepMe(this.simT + FIXED_MS);
         if (this.aiCount) {
+          // In a VS AI race the cars pass through each other: there is no car-to-car contact.
           for (const e of this.entries.values()) if (e.ai) this._stepAI(e, this.simT + FIXED_MS);
-          this._collideLocal();
         }
         this.simT += FIXED_MS;
         steps++;
@@ -303,7 +303,7 @@ export class RaceManager extends Emitter {
   _stepAI(e, simT) {
     const car = e.car;
     const st = e.pit;
-    let inp = aiInput(e, this.track, this._field || (this._field = [...this.entries.values()]), { mode: this.mode, dt: PHYS.FIXED_DT });
+    let inp = aiInput(e, this.track, this._field || (this._field = [...this.entries.values()]), { mode: this.mode, dt: PHYS.FIXED_DT, ghosts: true });
     // After the flag it keeps steering round the track but slows right down.
     if (e.finished) inp = { throttle: car.vf < 110 ? 0.4 : 0, brake: car.vf > 150 ? 0.5 : 0, steer: inp.steer, handbrake: false, boost: false };
     const auto = this._pitControl(e, simT, inp, st);
@@ -338,46 +338,6 @@ export class RaceManager extends Emitter {
     }
     const crossTime = e.tracker.update(car.near.s, simT);
     if (crossTime !== null && e.tracker.crossings >= this.laps + 1 && (this.mode !== 'hard' || e.pits > 0)) this._finish(e, crossTime);
-  }
-
-  /**
-   * Contact between the cars simulated on this machine (the player and the computer
-   * drivers). Each pair shares the push and the bounce equally.
-   */
-  _collideLocal() {
-    const list = this._field || (this._field = [...this.entries.values()]);
-    const tr = this.track;
-    const ghost = (e) => (e.isMe ? this.pit.phase !== 'none' : e.pit.phase !== 'none') || tr.onPitLane(e.car.near, true);
-    let impact = 0;
-    for (let i = 0; i < list.length; i++) {
-      const a = list[i];
-      if (!a.isMe && !a.ai) continue;
-      for (let j = i + 1; j < list.length; j++) {
-        const b = list[j];
-        if (!b.isMe && !b.ai) continue;
-        const ca = a.car;
-        const cb = b.car;
-        if (Math.abs(ca.x - cb.x) > 60 || Math.abs(ca.y - cb.y) > 60) continue;
-        // Cars pass through each other on the pit tarmac, and between a bridge and the road under it.
-        if (Math.abs(ca.z - cb.z) > 20 || ghost(a) || ghost(b)) continue;
-        const x = ca.x;
-        const y = ca.y;
-        const vx = ca.vx;
-        const vy = ca.vy;
-        const hit = resolveCarCar(ca, cb);
-        const dx = (ca.x - x) / 2;
-        const dy = (ca.y - y) / 2;
-        if (dx === 0 && dy === 0 && hit === 0) continue;
-        ca.x -= dx;
-        ca.y -= dy;
-        cb.x -= dx;
-        cb.y -= dy;
-        cb.vx -= ca.vx - vx;
-        cb.vy -= ca.vy - vy;
-        if (a.isMe || b.isMe) impact = Math.max(impact, hit);
-      }
-    }
-    if (impact > 40) this.emit('impact', impact);
   }
 
   /** Put the car on the road surface: height and nose-up angle on bridges. */

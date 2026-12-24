@@ -74,7 +74,7 @@ function nextCorner(track, s, idx, reach) {
  * @param e      race entry: { car, ai, pits, finished, tracker }
  * @param track  the circuit
  * @param others the other race entries (for traffic)
- * @param ctx    { mode, dt }
+ * @param ctx    { mode, dt, ghosts } ghosts: cars pass through each other, so traffic is ignored
  */
 export function aiInput(e, track, others, ctx) {
   const car = e.car;
@@ -136,7 +136,7 @@ export function aiInput(e, track, others, ctx) {
 
   // --- traffic: go round a slower car ahead, lift if there is no room ---
   let lift = false;
-  if (!pitSteer) {
+  if (!pitSteer && !ctx.ghosts) {
     const myLat = near.lat || 0;
     for (const o of others) {
       if (o === e || o.dnf) continue;

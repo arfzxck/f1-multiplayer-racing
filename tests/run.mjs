@@ -895,11 +895,32 @@ console.log('VS AI');
       assert.ok(r.race.me.finished, `${def.name}: the player finished too`);
     }
   });
-  await test('the field drives round a car standing on the grid', () => {
-    const r = aiRace('monaco', 'normal', 'pro', false);
-    for (const e of r.ais) assert.ok(e.finished && (e.ai.resets || 0) === 0, `${e.car.name} got past and finished`);
-    assert.ok(!r.race.me.finished);
-    assert.equal(r.results[5].isMe, true, 'the player who never moved is last');
+  await test('VS AI has no car-to-car contact: the field passes straight through a car standing on the grid', () => {
+    const t = new Track('monaco');
+    const race = new RaceManager(t);
+    let now = 4_000_000;
+    race.clock = () => now;
+    let hits = 0;
+    race.on('impact', () => hits++);
+    let results = null;
+    race.on('end', (r) => (results = r));
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 3, 'monaco', 'normal', 'pro');
+    const me = race.me.car;
+    const x0 = me.x;
+    const y0 = me.y;
+    let closest = Infinity;
+    for (let i = 0; i < 500 * 60 && !results; i++) {
+      now += TICK;
+      race.input = { throttle: 0, brake: 0, steer: 0 };
+      race.update();
+      for (const e of race.entries.values()) if (e.ai) closest = Math.min(closest, Math.hypot(e.car.x - me.x, e.car.y - me.y));
+    }
+    assert.ok(results);
+    assert.equal(hits, 0, 'no impact was reported');
+    assert.ok(Math.hypot(me.x - x0, me.y - y0) < 0.001, 'the standing car was never pushed');
+    assert.ok(closest < 2 * PHYS.CAR_RADIUS, `car bodies overlapped it on the way past (closest ${closest.toFixed(1)})`);
+    for (const e of race.entries.values()) if (e.ai) assert.ok(e.finished && (e.ai.resets || 0) === 0, `${e.car.name} finished`);
+    assert.equal(results[5].isMe, true, 'the player who never moved is last');
   });
 }
 await test('a hard race is at least two laps', () => {
