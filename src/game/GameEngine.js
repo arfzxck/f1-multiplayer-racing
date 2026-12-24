@@ -1,20 +1,25 @@
 import { PHYS } from '../utils/Constants.js';
-import { clamp, smoothstep } from '../utils/Helpers.js';
+import { clamp } from '../utils/Helpers.js';
 import { saveSettings } from '../utils/Storage.js';
 import { Camera } from './Camera.js';
 import { Effects } from './Effects.js';
-import { Renderer } from './Renderer.js';
+import { Renderer3D } from './Renderer3D.js';
 
-/** The frame loop: reads input, advances the race, drives camera, effects, sound and drawing. */
+/** The frame loop: reads input, advances the race, drives effects, sound and the 3D view. */
 export class GameEngine {
   constructor(canvas, app) {
     this.app = app;
     this.track = app.track;
     this.canvas = canvas;
-    this.canvas3d = document.getElementById('game3d');
-    this.renderer = new Renderer(canvas, this.track);
-    this.renderer3d = null; // created the first time a 3D camera is chosen
-    this.showing3d = false;
+    // If WebGL is unavailable the game cannot draw; main.js tells the player.
+    this.failed = false;
+    try {
+      this.renderer = new Renderer3D(canvas, this.track);
+    } catch (err) {
+      console.error('WebGL is not available', err);
+      this.renderer = null;
+      this.failed = true;
+    }
     this.camera = new Camera();
     this.effects = new Effects();
     this.mode = 'attract'; // attract (menu background) | race
@@ -23,21 +28,17 @@ export class GameEngine {
     this.last = 0;
     this.onFrame = null;
     this.wasBoosting = false;
-    this.view = { camera: this.camera, cars: [], effects: this.effects, lights: null, time: 0, speedFx: { amount: 0, angle: 0, boost: false } };
+    this.view = { camera: this.camera, cars: [], effects: this.effects, lights: null, time: 0 };
 
     this.applySettings();
-    const resize = () => {
-      this.renderer.resize();
-      this.renderer3d?.resize();
-    };
+    const resize = () => this.renderer?.resize();
     window.addEventListener('resize', resize);
     window.addEventListener('orientationchange', () => setTimeout(resize, 200));
-    if (app.settings.camera !== 'top') this.setCameraMode(app.settings.camera);
 
     app.race.on('start', () => {
       this.effects.clear();
       this.camera._init = false;
-      this.renderer3d?.resetCamera();
+      this.renderer?.resetCamera();
       this.wasBoosting = false;
     });
     app.race.on('impact', (strength) => {
@@ -51,35 +52,16 @@ export class GameEngine {
 
   applySettings() {
     const q = this.app.settings.quality;
-    this.renderer.setQuality(q);
-    this.renderer3d?.setQuality(q);
+    this.renderer?.setQuality(q);
     this.effects.setQuality(q);
   }
 
-  /**
-   * 'top' is the 2D view; 'chase' and 'cockpit' use the 3D renderer, which is only
-   * downloaded when first needed. Returns false if 3D is not available on this device.
-   */
-  async setCameraMode(mode) {
+  /** 'chase' (behind the car) or 'cockpit'. */
+  setCameraMode(mode) {
     const s = this.app.settings;
-    if (mode !== 'top' && !this.renderer3d) {
-      try {
-        const { Renderer3D } = await import('./Renderer3D.js');
-        if (!this.renderer3d) {
-          this.renderer3d = new Renderer3D(this.canvas3d, this.track);
-          this.renderer3d.setQuality(s.quality);
-        }
-      } catch (err) {
-        console.warn('3D view unavailable', err);
-        s.camera = 'top';
-        saveSettings(s);
-        return false;
-      }
-    }
-    s.camera = mode;
+    s.camera = mode === 'cockpit' ? 'cockpit' : 'chase';
     saveSettings(s);
-    this.renderer3d?.resetCamera();
-    return true;
+    this.renderer?.resetCamera();
   }
 
   start() {
@@ -102,12 +84,13 @@ export class GameEngine {
     this.last = ts;
     this.time += dt;
     const { app, view, camera, renderer } = this;
+    if (!renderer) return;
+    let fly = null;
     const race = app.race;
     app.room?.update();
 
     view.cars.length = 0;
     view.lights = null;
-    view.speedFx.amount = 0;
 
     if (this.mode === 'race' && race.me) {
       if (race.active) {
@@ -134,9 +117,6 @@ export class GameEngine {
       }
 
       const speedN = car.speed / PHYS.VTOP;
-      view.speedFx.amount = car.boosting ? 1 : smoothstep(0.74, 1, speedN);
-      view.speedFx.angle = Math.atan2(car.vy, car.vx);
-      view.speedFx.boost = car.boosting;
 
       if (race.phase === 'racing') {
         if (car.boosting && !this.wasBoosting) app.audio.play('boost');
@@ -149,25 +129,15 @@ export class GameEngine {
         app.audio.updateEngine(race.phase === 'countdown' ? 0 : speedN, revving, false, 0, false);
       }
     } else {
-      // Menu background: a slow camera pass around the circuit.
-      this.attractS += 170 * dt;
-      const p = this.track.pointAt(this.attractS);
-      const z = camera.baseZoom(renderer.vw, renderer.vh) * 0.82;
-      if (!camera._init) camera.snap(p.x, p.y, renderer.vw, renderer.vh);
-      camera.moveTo(p.x, p.y, z, dt);
+      // Menu background: a slow flight around the circuit.
+      this.attractS += 150 * dt;
+      fly = this.track.pointAt(this.attractS);
     }
 
     this.effects.update(dt);
     view.time = this.time;
-    const mode = app.settings.camera;
-    const use3d = this.mode === 'race' && mode !== 'top' && !!this.renderer3d && !!race.me;
-    if (use3d !== this.showing3d) {
-      this.showing3d = use3d;
-      this.canvas3d.classList.toggle('hidden', !use3d);
-      this.canvas.classList.toggle('hidden', use3d);
-    }
-    if (use3d) this.renderer3d.render(view, { mode, dt, focus: race.me.car });
-    else renderer.render(view);
+    if (fly) renderer.render(view, { mode: 'fly', dt, fly });
+    else renderer.render(view, { mode: app.settings.camera, dt, focus: race.me.car });
     if (this.onFrame) this.onFrame(dt);
   }
 }

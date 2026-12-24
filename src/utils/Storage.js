@@ -29,7 +29,7 @@ export function loadSettings() {
     quality: ['low', 'medium', 'high'].includes(s.quality) ? s.quality : 'high',
     sensitivity: num(s.sensitivity, 1, 0.5, 1.6),
     fullscreen: s.fullscreen === true,
-    camera: ['top', 'chase', 'cockpit'].includes(s.camera) ? s.camera : 'top',
+    camera: s.camera === 'cockpit' ? 'cockpit' : 'chase',
   };
 }
 export const saveSettings = (s) => write(SETTINGS_KEY, s);

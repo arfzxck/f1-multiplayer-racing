@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { PHYS, colorById } from '../utils/Constants.js';
 import { clamp, wrapAngle } from '../utils/Helpers.js';
 
-// 3D view of the same race. The simulation is 2D: a point (x, y) on the circuit map
+// The game's renderer. The simulation is 2D: a point (x, y) on the circuit map
 // becomes (x, height, y) here, so nothing about physics or networking changes.
 
 const SKY = 0x8ec5f2;
@@ -37,6 +37,8 @@ export class Renderer3D {
     this.camera = new THREE.PerspectiveCamera(64, 1, 3, 9000);
     this.cars = new Map();
     this.camAngle = null;
+    this.flyDir = { x: 1, y: 0 };
+    this.flyInit = false;
     this.skidVersion = -1;
 
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x47603f, 1.25));
@@ -602,8 +604,8 @@ export class Renderer3D {
   // --- frame ---------------------------------------------------------------
 
   /**
-   * @param {object} v same view object the 2D renderer takes
-   * @param {object} o { mode: 'chase' | 'cockpit', dt, focus: Car }
+   * @param {object} v { cars: [{car, isMe, connected}], effects, lights, camera, time }
+   * @param {object} o { mode: 'chase' | 'cockpit' | 'fly', dt, focus: Car, fly: point }
    */
   render(v, o) {
     const dt = o.dt || 0.016;
@@ -614,6 +616,22 @@ export class Renderer3D {
     const green = v.lights ? v.lights.green : false;
     this.lamps.forEach((lamp, i) => lamp.material.color.set(green ? 0x27e36a : i < red ? 0xff2038 : 0x33181b));
 
+    if (o.mode === 'fly' && o.fly) {
+      // Menu background: glide above the circuit, looking down the road.
+      const p = o.fly;
+      const k = this.flyInit ? 1 - Math.exp(-1.6 * dt) : 1;
+      this.flyInit = true;
+      this.flyDir.x += (p.tx - this.flyDir.x) * k;
+      this.flyDir.y += (p.ty - this.flyDir.y) * k;
+      const cam = this.camera;
+      cam.position.set(p.x - this.flyDir.x * 240, 135, p.y - this.flyDir.y * 240);
+      cam.lookAt(p.x + this.flyDir.x * 220, 0, p.y + this.flyDir.y * 220);
+      cam.fov = 58;
+      cam.updateProjectionMatrix();
+      this.gl.render(this.scene, cam);
+      return;
+    }
+    this.flyInit = false;
     const car = o.focus;
     if (car) {
       // The camera heading trails the car a little, so slides and corners read clearly.

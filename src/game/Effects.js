@@ -113,33 +113,4 @@ export class Effects {
       if (p.kind === 'smoke') p.size += 22 * dt;
     }
   }
-
-  drawSkids(ctx) {
-    if (!this.skidCount) return;
-    ctx.strokeStyle = 'rgba(8,8,10,0.34)';
-    ctx.lineWidth = 3.4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    const a = this.skids;
-    for (let k = 0; k < this.skidCount; k++) {
-      const i = k * 4;
-      ctx.moveTo(a[i], a[i + 1]);
-      ctx.lineTo(a[i + 2], a[i + 3]);
-    }
-    ctx.stroke();
-    ctx.lineCap = 'butt';
-  }
-
-  drawParticles(ctx) {
-    for (const p of this.particles) {
-      const u = p.life / p.max;
-      if (p.kind === 'smoke') ctx.fillStyle = `rgba(225,225,230,${0.26 * u})`;
-      else if (p.kind === 'dirt') ctx.fillStyle = `rgba(74,104,48,${0.8 * u})`;
-      else if (p.kind === 'flame') ctx.fillStyle = `rgba(${90 + 165 * u},${200 * u + 40},255,${0.75 * u})`;
-      else ctx.fillStyle = `rgba(255,${180 + 60 * u},90,${u})`;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
 }

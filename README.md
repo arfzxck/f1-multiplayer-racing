@@ -1,10 +1,10 @@
 # F1 Multiplayer Racing
 
-A top-down arcade racing game for the browser. Up to 6 players race each other in real time on one circuit. One player creates a room, shares the 6-character code, and everyone else joins with it.
+A 3D arcade racing game for the browser. Up to 6 players race each other in real time on one circuit. One player creates a room, shares the 6-character code, and everyone else joins with it.
 
 **Play:** https://arfzxck.github.io/f1-multiplayer-racing/
 
-- Plain HTML, CSS and JavaScript on an HTML5 canvas, built with Vite.
+- Plain HTML, CSS and JavaScript, drawn with Three.js (WebGL) and built with Vite.
 - Hosted as a static site on GitHub Pages. There is no game server to run.
 - Multiplayer uses Supabase Realtime (Broadcast for car positions, Presence for the lobby).
 - All artwork and sound are generated in code. The circuit, teams and sponsors are fictional.
@@ -18,14 +18,14 @@ A top-down arcade racing game for the browser. Up to 6 players race each other i
 | Steer | A / D or Left / Right | Arrow buttons |
 | Handbrake | Space | HB |
 | Boost | Shift | BOOST |
-| Change camera (top-down, chase, cockpit) | C | Camera button |
+| Change camera (chase, cockpit) | C | Camera button |
 | Leave the race | Esc | X button |
 
 ## Camera views
 
-The race can be watched from three cameras: **top-down** (the default), **chase** (behind the car, 3D) and **cockpit** (3D). Press **C** or the camera button during a race, or choose one in Settings. The choice is saved in the browser.
+The game is drawn in 3D with two cameras: **chase** (behind the car, the default) and **cockpit**. Press **C** or the camera button during a race, or choose one in Settings. The choice is saved in the browser.
 
-The 3D cameras only change how the race is drawn. Physics, lap counting and multiplayer are identical in all three, so players using different cameras race each other normally. The 3D code is downloaded only when a 3D camera is first selected; on devices without WebGL the game stays top-down.
+The camera only changes how the race is drawn. Physics, lap counting and multiplayer run on a flat 2D map of the circuit and are the same for everyone. The game needs WebGL; a browser without it shows a message instead of the race.
 
 ## What you need to do once: connect Supabase
 
@@ -115,7 +115,7 @@ src/
   main.js                 app wiring: screens, rooms, race events
   supabase.config.js      your Supabase URL and public key
   game/                   Track, Car, Physics, Collision, LapManager, Camera,
-                          Renderer (top-down), Renderer3D (chase and cockpit),
+                          Renderer3D (chase and cockpit cameras),
                           Effects, Input, CarSprites, GameEngine
   multiplayer/            SupabaseClient, RoomManager, PlayerManager,
                           NetworkSync, RaceManager, LocalTransport

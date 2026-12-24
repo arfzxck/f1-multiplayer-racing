@@ -106,4 +106,7 @@ export function formatGap(ms) {
   return `+${(ms / 1000).toFixed(3)}`;
 }
 
+/** World units per second to km/h (1 m is about 8 units). */
+export const speedToKmh = (v) => Math.round(Math.abs(v) * 0.45);
+
 export const isNum = (v) => typeof v === 'number' && Number.isFinite(v);

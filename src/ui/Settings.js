@@ -56,7 +56,6 @@ export function initSettings(app) {
 
   const camRoot = $('#set-camera');
   const CAMERAS = [
-    ['top', 'Top-down'],
     ['chase', 'Chase'],
     ['cockpit', 'Cockpit'],
   ];

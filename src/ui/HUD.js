@@ -1,6 +1,5 @@
 import { PHYS, colorById } from '../utils/Constants.js';
-import { clamp, formatTime } from '../utils/Helpers.js';
-import { speedToKmh } from '../game/Renderer.js';
+import { clamp, formatTime, speedToKmh } from '../utils/Helpers.js';
 import { $, $$ } from './Dom.js';
 import { renderBoard } from './Leaderboard.js';
 

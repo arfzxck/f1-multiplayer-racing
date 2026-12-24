@@ -292,16 +292,14 @@ race.on('end', (table) => {
 // ---------------------------------------------------------------------------
 // Camera
 // ---------------------------------------------------------------------------
-const CAMERA_NAMES = { top: 'Top-down camera', chase: 'Chase camera', cockpit: 'Cockpit camera' };
-app.setCamera = async (mode) => {
-  const ok = await app.engine.setCameraMode(mode);
-  if (!ok) toast('The 3D camera is not available on this device. Staying top-down.');
-  else toast(CAMERA_NAMES[mode], 'good');
+const CAMERA_NAMES = { chase: 'Chase camera', cockpit: 'Cockpit camera' };
+app.setCamera = (mode) => {
+  app.engine.setCameraMode(mode);
+  toast(CAMERA_NAMES[app.settings.camera], 'good');
   settingsUi.renderCamera();
 };
 const nextCamera = () => {
-  const order = ['top', 'chase', 'cockpit'];
-  app.setCamera(order[(order.indexOf(app.settings.camera) + 1) % order.length]);
+  app.setCamera(app.settings.camera === 'chase' ? 'cockpit' : 'chase');
 };
 $('#hud-cam').addEventListener('click', nextCamera);
 window.addEventListener('keydown', (e) => {
@@ -334,6 +332,12 @@ window.addEventListener('pagehide', () => app.room?.leave());
 if (import.meta.env.DEV) window.__app = app;
 
 app.engine.start();
+if (app.engine.failed) {
+  modal({
+    title: '3D graphics are not available',
+    body: '<p>This game needs WebGL, which this browser or device has switched off or does not support.</p><p>Try a current version of Chrome, Edge, Firefox or Safari, and make sure hardware acceleration is turned on in the browser settings.</p>',
+  });
+}
 
 // Invite links open straight on the join form.
 const invited = normalizeCode(params.get('room'));
