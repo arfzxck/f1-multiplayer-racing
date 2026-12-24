@@ -346,6 +346,7 @@ export class Renderer3D {
       side.map.repeat.set(Math.max(1, Math.round(Math.max(s.w, s.h) / 260)), 1);
       const box = new THREE.Mesh(new THREE.BoxGeometry(s.w, 90, s.h), [side, side, roof, roof, side, side]);
       box.position.set(s.x + s.w / 2, 45, s.y + s.h / 2);
+      box.rotation.y = -(s.rot || 0);
       this.world.add(box);
       const label = this._label(s.label, 300);
       label.position.set(s.x + s.w / 2, 125, s.y + s.h / 2);
@@ -356,9 +357,11 @@ export class Renderer3D {
       const tall = b.tall || (pit ? 46 : 70);
       const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, tall, b.h), new THREE.MeshLambertMaterial({ color: b.color || (pit ? 0xc9ced6 : 0xb7bcc6) }));
       body.position.set(b.x + b.w / 2, tall / 2, b.y + b.h / 2);
+      body.rotation.y = -(b.rot || 0);
       this.world.add(body);
       const band = new THREE.Mesh(new THREE.BoxGeometry(b.w + 4, 6, b.h + 4), new THREE.MeshLambertMaterial({ color: b.color ? 0x8d5a3b : 0xc8102e }));
       band.position.set(b.x + b.w / 2, tall - 2, b.y + b.h / 2);
+      band.rotation.y = -(b.rot || 0);
       this.world.add(band);
     }
     // Lakes, harbour and sea

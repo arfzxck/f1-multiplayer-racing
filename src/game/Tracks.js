@@ -158,46 +158,71 @@ export const TRACKS = [
   {
     id: 'nurburgring',
     name: 'Nürburgring',
-    blurb: 'Tight first hairpin, fast esses',
+    blurb: 'Diagonal start straight, long run to the far hairpin',
     half: 80,
     runoff: 70,
-    start: { x: 2700, y: 1000 },
+    // The start straight runs diagonally, from the top right corner down to the left.
+    start: { x: 4143.2, y: 1656.8 },
     pit: { side: 1, before: 1000, after: 700, width: 64 },
     verts: [
-      { x: 1000, y: 1000, r: 220 }, // last corner
-      { x: 4700, y: 1000, r: 120 }, // first hairpin
-      { x: 4700, y: 1450, r: 120 },
-      { x: 4050, y: 1450, r: 130 }, // the arena: left, left, right
-      { x: 4050, y: 1850, r: 130 },
-      { x: 4650, y: 1850, r: 150 },
-      { x: 4650, y: 2600, r: 400 }, // downhill kink
-      { x: 4350, y: 3500, r: 130 }, // bottom hairpin
-      { x: 3950, y: 3500, r: 130 },
-      { x: 3950, y: 2700, r: 250 }, // the esses
-      { x: 3500, y: 2350, r: 250 },
-      { x: 3500, y: 1850, r: 200 }, // left onto the back straight
-      { x: 2400, y: 1850, r: 300 }, // right kink
-      { x: 1550, y: 1520, r: 100 }, // chicane
-      { x: 1250, y: 1560, r: 100 },
-      { x: 1000, y: 1380, r: 150 },
+      { x: 5300, y: 500, r: 160 }, // last corner, a tight right
+      { x: 3100, y: 2700, r: 130 }, // first corner, sharp right
+      { x: 2750, y: 2350, r: 140 }, // the arena: two lefts
+      { x: 2450, y: 2650, r: 200 },
+      { x: 2450, y: 3900, r: 250 }, // left kink
+      { x: 2750, y: 4250, r: 200 }, // right, onto the run down to the far hairpin
+      { x: 1700, y: 5300, r: 130 }, // far hairpin
+      { x: 1400, y: 5000, r: 130 },
+      { x: 2000, y: 4400, r: 250 }, // the S on the way back up
+      { x: 2000, y: 2900, r: 300 },
+      { x: 1800, y: 2300, r: 220 }, // right, onto the long diagonal
+      { x: 3800, y: 300, r: 300 },
+      { x: 4300, y: 300, r: 90 }, // chicane
+      { x: 4500, y: 180, r: 90 },
     ],
-    theme: { ground: '#2a6b34', verge: 0x2f8a3d, trees: 420 },
+    theme: { ground: '#2a6b34', verge: 0x2f8a3d, trees: 480 },
     grandstands: [
-      { x: 1900, y: 720, w: 700, h: 110, label: NAMES[0] },
-      { x: 2650, y: 720, w: 700, h: 110, label: NAMES[1] },
-      { x: 3400, y: 720, w: 700, h: 110, label: NAMES[2] },
-      { x: 4900, y: 950, w: 110, h: 560, label: NAMES[3] },
-      { x: 3850, y: 3710, w: 600, h: 100, label: NAMES[4] },
-      { x: 700, y: 1000, w: 110, h: 560, label: NAMES[5] },
+      { x: 4409, y: 1318, w: 700, h: 110, rot: 2.3562, label: NAMES[0] },
+      { x: 3879, y: 1848, w: 700, h: 110, rot: 2.3562, label: NAMES[1] },
+      { x: 3348, y: 2379, w: 700, h: 110, rot: 2.3562, label: NAMES[2] },
+      { x: 1050, y: 4750, w: 110, h: 560, label: NAMES[3] },
+      { x: 1620, y: 3300, w: 110, h: 600, label: NAMES[4] },
+      { x: 2284, y: 1079, w: 700, h: 110, rot: -0.7854, label: NAMES[5] },
     ],
     buildings: [
-      { x: 2050, y: 1195, w: 1050, h: 100, kind: 'pit' },
-      { x: 2600, y: 2300, w: 500, h: 300 },
+      { x: 3496, y: 1408, w: 1000, h: 100, rot: 2.3562, kind: 'pit' },
+      { x: 3000, y: 1500, w: 400, h: 250 },
     ],
-    lakes: [{ x: 1700, y: 2600, rx: 380, ry: 140 }],
+    lakes: [{ x: 3350, y: 3900, rx: 350, ry: 140 }],
     water: [],
   },
 ];
+
+/** Scenery rectangles may be turned about their centre by `rot` (radians, clockwise on the map). */
+export function rectPoint(r, u, v) {
+  const x = r.x + r.w * u;
+  const y = r.y + r.h * v;
+  if (!r.rot) return { x, y };
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
+  const c = Math.cos(r.rot);
+  const s = Math.sin(r.rot);
+  return { x: cx + (x - cx) * c - (y - cy) * s, y: cy + (x - cx) * s + (y - cy) * c };
+}
+
+export function inRect(x, y, r, pad = 0) {
+  if (r.rot) {
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    const c = Math.cos(r.rot);
+    const s = Math.sin(r.rot);
+    const dx = x - cx;
+    const dy = y - cy;
+    x = cx + dx * c + dy * s;
+    y = cy - dx * s + dy * c;
+  }
+  return x > r.x - pad && x < r.x + r.w + pad && y > r.y - pad && y < r.y + r.h + pad;
+}
 
 export const TRACK_IDS = TRACKS.map((t) => t.id);
 export const DEFAULT_TRACK = TRACKS[0].id;

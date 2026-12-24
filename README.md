@@ -27,7 +27,7 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 | --- | --- |
 | Suzuka | Figure of eight: the back straight crosses the lap on a bridge. Esses, hairpin, chicane |
 | Sepang | Two long straights joined by a big hairpin, fast sweepers |
-| Nürburgring | Tight first hairpin, a stadium section, a bottom hairpin and fast esses |
+| Nürburgring | Diagonal start straight, sharp first corner, the arena, a long run down to the far hairpin and back up to the long diagonal and the chicane |
 | Monaco | Narrow streets with walls right at the kerb, a tight hairpin and a tunnel |
 
 Pick a circuit on the main menu for practice. In a room the host picks it in the lobby and everyone races on it; a room you create starts on your menu choice.

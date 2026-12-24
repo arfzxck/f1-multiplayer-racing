@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { setClock, wrapAngle } from '../src/utils/Helpers.js';
 import { PHYS, RACE, MAX_PLAYERS, COLOR_IDS } from '../src/utils/Constants.js';
 import { Track } from '../src/game/Track.js';
-import { TRACKS } from '../src/game/Tracks.js';
+import { TRACKS, rectPoint, inRect } from '../src/game/Tracks.js';
 import { Car } from '../src/game/Car.js';
 import { stepCar } from '../src/game/Physics.js';
 import { LapTracker } from '../src/game/LapManager.js';
@@ -209,8 +209,12 @@ for (const def of TRACKS) {
     for (const r of rects) {
       for (let u = 0; u <= 16; u++) {
         for (let v = 0; v <= 16; v++) {
-          const d = t.nearest(r.x + (r.w * u) / 16, r.y + (r.h * v) / 16, -1, tmp).dist;
+          const q = rectPoint(r, u / 16, v / 16);
+          assert.ok(inRect(q.x, q.y, r, 1), 'rectangle helpers agree');
+          const d = t.nearest(q.x, q.y, -1, tmp).dist;
           assert.ok(d > t.limit + 10, `${r.label || 'scenery'} is on the road`);
+          // Nothing stands on the pit road either.
+          assert.ok(d > t.limitIdx(tmp.idx, tmp.lat >= 0 ? 1 : -1) + 8, `${r.label || 'scenery'} is on the pit road`);
         }
       }
     }

@@ -1,5 +1,5 @@
 import { TRACK } from '../utils/Constants.js';
-import { trackDef } from './Tracks.js';
+import { inRect, trackDef } from './Tracks.js';
 import { clamp, mulberry32 } from '../utils/Helpers.js';
 
 const LOCAL_WINDOW = 45; // samples searched around the previous position
@@ -444,7 +444,6 @@ export class Track {
     this.trees = [];
     const b = this.bounds;
     const tmp = {};
-    const inRect = (x, y, r, pad) => x > r.x - pad && x < r.x + r.w + pad && y > r.y - pad && y < r.y + r.h + pad;
     const want = this.theme.trees;
     for (let k = 0; k < want * 3 && this.trees.length < want; k++) {
       const x = b.minX + rnd() * (b.maxX - b.minX);
