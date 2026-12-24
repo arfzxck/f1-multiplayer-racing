@@ -596,8 +596,9 @@ for (const def of TRACKS) {
         assert.ok(lat < t.half - 2 || t.onPitLane(near, true), 'on tarmac');
       }
     }
-    assert.ok(p.wallDs < p.boxDs - 60 && p.wallDs > -p.before + p.turn + 80, 'the wall starts between the entry and the box');
-    for (let ds = p.wallDs + p.nose + 10; ds <= p.after - p.turn - 20; ds += 40) {
+    if (def.pit.fullWall) assert.ok(t.pitAt(-p.before + p.turn + 20).split, 'the wall runs from the end of the entry road');
+    else assert.ok(p.wallDs < p.boxDs - 60 && p.wallDs > -p.before + p.turn + 80, 'the wall starts between the entry and the box');
+    for (let ds = Math.max(p.wallDs + p.nose + 10, -p.before + p.turn + 20); ds <= p.after - p.turn - 20; ds += 40) {
       const q = t.pitAt(ds);
       assert.ok(q.split && p.lane - p.w - p.wallIn >= 8, 'pit wall has thickness');
       put(ds, p.side * mid);

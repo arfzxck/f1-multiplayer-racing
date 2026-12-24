@@ -334,7 +334,9 @@ export class Track {
       outer: lane + w,
       turn: 320, // length of the entry and exit roads
       boxDs: -p.before + 520, // where the car stops, relative to the line
-      wallDs: -p.before + 520 - 90, // the pit wall starts here, shortly before the box: up to it the pit road is open to the track
+      // The pit wall starts here. Normally shortly before the box, so that up to it the pit road is
+      // open to the track; with fullWall it runs from the end of the entry road.
+      wallDs: p.fullWall ? -p.before : -p.before + 520 - 90,
       nose: 60, // length over which the pit wall grows to its full thickness
       slowDs: -p.before + 230, // speed limit from here ...
       fastDs: p.after - 330, // ... to here
