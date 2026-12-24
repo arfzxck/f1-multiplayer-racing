@@ -793,6 +793,115 @@ await test('cars pass through each other on the pit road and collide on the trac
   }
   race.abort();
 });
+console.log('VS AI');
+{
+  const { AI_LEVELS, AI_IDS } = await import('../src/game/AIDriver.js');
+  /** A race against five computer drivers; the player is driven by the test driver. */
+  const aiRace = (map, mode, level, playerDrives = true, laps = 3) => {
+    const t = new Track(map);
+    const race = new RaceManager(t);
+    let now = 3_000_000;
+    race.clock = () => now;
+    let results = null;
+    race.on('end', (r) => (results = r));
+    race.on('pit', (st) => st.phase === 'stopped' && race.pitDone());
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, laps, map, mode, level);
+    const drive = makePitBot(race, t, () => true, 0.9);
+    let worst = 0;
+    for (let i = 0; i < 500 * 60 && !results; i++) {
+      now += TICK;
+      race.input = playerDrives ? drive() : { throttle: 0, brake: 0, steer: 0 };
+      race.update();
+      for (const e of race.entries.values()) {
+        worst = Math.max(worst, e.car.near.dist - t.limitIdx(e.car.near.idx, e.car.near.lat >= 0 ? 1 : -1));
+        assert.ok(Number.isFinite(e.car.x + e.car.y + e.car.vx + e.car.vy), 'car state stays finite');
+      }
+    }
+    return { race, results, track: t, worst, ais: [...race.entries.values()].filter((e) => e.ai) };
+  };
+  await test('a VS AI race has the player and five computer drivers with different colours', () => {
+    const t = new Track('suzuka');
+    const race = new RaceManager(t);
+    race.clock = () => 1;
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 3, 'suzuka', 'normal', 'hard');
+    const all = [...race.entries.values()];
+    assert.equal(all.length, 6);
+    assert.equal(all.filter((e) => e.ai).length, 5);
+    assert.equal(all.filter((e) => e.isMe).length, 1);
+    assert.equal(new Set(all.map((e) => e.car.color)).size, 6, 'six different colours');
+    assert.equal(new Set(all.map((e) => e.car.name)).size, 6, 'six different names');
+    assert.equal(new Set(all.map((e) => e.slot)).size, 6);
+    for (const e of all.filter((x) => x.ai)) assert.equal(e.ai.cfg.id, 'hard');
+    race.abort();
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 3, 'suzuka', 'normal');
+    assert.equal(race.entries.size, 1, 'practice is still one car');
+    race.abort();
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 3, 'suzuka', 'normal', 'nonsense');
+    assert.equal(race.entries.size, 1, 'an unknown level adds nobody');
+  });
+  await test('computer drivers cannot be added to an online race by the start message', async () => {
+    const hubA = new Hub();
+    const two = [0, 1].map((i) => makeClient(hubA, i));
+    track.load('suzuka');
+    const c = await two[0].room.create({ name: 'Arif', color: 'red', design: 'arrow' });
+    await run(hubA, two, 300);
+    await two[1].room.join(c, { name: 'Amir', color: 'blue', design: 'viper' });
+    await run(hubA, two, 1500);
+    const grid = two[0].room.players.map((p) => ({ id: p.id, name: p.name, color: p.color, design: p.design, ai: 'pro' }));
+    two[0].room.send('start', { r: 'zzzzz', laps: 1, map: 'suzuka', mode: 'normal', at: T + 5000, grid });
+    await run(hubA, two, 800);
+    assert.ok(two[1].race.active, 'the race started');
+    for (const e of two[1].race.entries.values()) assert.equal(e.ai, null);
+    for (const k of two) k.race.abort();
+  });
+  const pace = {};
+  for (const level of AI_IDS) {
+    await test(`${level}: all five finish a clean 3-lap race on every circuit, with the player on track`, () => {
+      pace[level] = [];
+      for (const def of TRACKS) {
+        const r = aiRace(def.id, 'normal', level);
+        assert.ok(r.results, `${def.name}: race ended`);
+        for (const e of r.ais) {
+          assert.ok(e.finished, `${def.name}: ${e.car.name} finished`);
+          assert.equal(e.ai.resets || 0, 0, `${def.name}: nobody had to be put back on the road`);
+          const cap = e.ai.cfg.maxMistakes;
+          if (cap !== null) assert.ok(e.ai.mistakes <= cap, `${e.car.name} made ${e.ai.mistakes} mistakes`);
+        }
+        assert.ok(r.worst < 1, `${def.name}: every car stayed inside the barriers (${r.worst.toFixed(1)})`);
+        assert.equal(r.results.length, 6);
+        assert.deepEqual(r.results.map((x) => x.pos), [1, 2, 3, 4, 5, 6]);
+        pace[level].push(r.ais.reduce((a, e) => a + e.finishTime, 0) / 5);
+      }
+      console.log(`       (${level}: average race time ${pace[level].map((x) => (x / 1000).toFixed(1)).join(' / ')} s)`);
+    });
+  }
+  await test('each level is quicker than the one below it, on every circuit', () => {
+    for (let k = 1; k < AI_IDS.length; k++) {
+      for (let c = 0; c < TRACKS.length; c++) {
+        assert.ok(pace[AI_IDS[k]][c] < pace[AI_IDS[k - 1]][c] - 500, `${AI_IDS[k]} beats ${AI_IDS[k - 1]} on ${TRACKS[c].name}`);
+      }
+    }
+    assert.equal(AI_LEVELS.find((l) => l.id === 'pro').maxMistakes, 1, 'an F1 Driver makes one mistake a race at most');
+  });
+  await test('hard mode: every computer driver makes its pit stop and is classified', () => {
+    for (const def of TRACKS) {
+      const r = aiRace(def.id, 'hard', 'medium');
+      assert.ok(r.results, `${def.name}: race ended`);
+      for (const e of r.ais) {
+        assert.equal(e.pits, 1, `${def.name}: ${e.car.name} pitted once`);
+        assert.ok(e.finished);
+      }
+      assert.equal(r.race.me.pits, 1);
+      assert.ok(r.race.me.finished, `${def.name}: the player finished too`);
+    }
+  });
+  await test('the field drives round a car standing on the grid', () => {
+    const r = aiRace('monaco', 'normal', 'pro', false);
+    for (const e of r.ais) assert.ok(e.finished && (e.ai.resets || 0) === 0, `${e.car.name} got past and finished`);
+    assert.ok(!r.race.me.finished);
+    assert.equal(r.results[5].isMe, true, 'the player who never moved is last');
+  });
+}
 await test('a hard race is at least two laps', () => {
   const t = new Track('suzuka');
   const race = new RaceManager(t);

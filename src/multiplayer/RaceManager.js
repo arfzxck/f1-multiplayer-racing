@@ -1,10 +1,11 @@
-import { LAP_OPTIONS, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, RACE } from '../utils/Constants.js';
+import { COLOR_IDS, DESIGN_IDS, LAP_OPTIONS, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, RACE } from '../utils/Constants.js';
 import { Emitter, clamp, now, randomId, sanitizeName, shuffle, wrapAngle } from '../utils/Helpers.js';
 import { Car } from '../game/Car.js';
 import { stepCar } from '../game/Physics.js';
 import { resolveCarCar } from '../game/Collision.js';
 import { LapTracker } from '../game/LapManager.js';
 import { TRACK_IDS } from '../game/Tracks.js';
+import { AI_IDS, AI_NAMES, aiInput, makeAI } from '../game/AIDriver.js';
 import { SnapshotBuffer, decodeState, encodeState } from './NetworkSync.js';
 
 const FIXED_MS = PHYS.FIXED_DT * 1000;
@@ -84,11 +85,22 @@ export class RaceManager extends Emitter {
     return true;
   }
 
-  /** Practice: one car, no network. */
-  startSolo(profile, laps, map = this.track.id, mode = 'normal') {
+  /**
+   * No network: practice alone, or with `aiLevel` a race against five computer drivers
+   * of that level, simulated on this machine.
+   */
+  startSolo(profile, laps, map = this.track.id, mode = 'normal', aiLevel = null) {
     const id = 'solo';
-    const msg = { r: randomId(5), laps, map, mode, grid: [{ id, name: profile.name, color: profile.color, design: profile.design }] };
-    this._begin(msg, this.clock() + 4200, id);
+    let grid = [{ id, name: profile.name, color: profile.color, design: profile.design }];
+    if (AI_IDS.includes(aiLevel)) {
+      const colors = shuffle(COLOR_IDS.filter((c) => c !== profile.color));
+      const names = shuffle(AI_NAMES.slice());
+      for (let i = 0; i < MAX_PLAYERS - 1; i++) {
+        grid.push({ id: `ai${i + 1}`, name: names[i], color: colors[i % colors.length], design: DESIGN_IDS[i % DESIGN_IDS.length], ai: aiLevel });
+      }
+      grid = shuffle(grid);
+    }
+    this._begin({ r: randomId(5), laps, map, mode, grid }, this.clock() + 4200, id);
   }
 
   _onStart(d, from) {
@@ -129,19 +141,23 @@ export class RaceManager extends Emitter {
       const car = new Car(g.id, sanitizeName(g.name), g.color, g.design);
       car.place(slot);
       const isMe = g.id === myId;
+      // Computer drivers only exist in a solo race; a grid from the network cannot add any.
+      const ai = !isMe && myId === 'solo' && AI_IDS.includes(g.ai) ? makeAI(g.ai, Math.random, this.laps) : null;
       const e = {
         id: g.id,
         car,
         isMe,
         slot: slotIndex,
-        tracker: new LapTracker(this.track, isMe ? 1 : 2),
-        buf: isMe ? null : new SnapshotBuffer(),
+        ai,
+        pit: ai ? { phase: 'none', stopT: 0, release: false } : null,
+        tracker: new LapTracker(this.track, isMe || ai ? 1 : 2),
+        buf: isMe || ai ? null : new SnapshotBuffer(),
         connected: true,
         dcAt: 0,
         lastRecv: 0,
         lagBase: null,
         hint: -1,
-        near: {},
+        near: ai ? car.near : {},
         finished: false,
         finishTime: null,
         claim: null,
@@ -157,6 +173,9 @@ export class RaceManager extends Emitter {
       slotIndex++;
     }
     this.me = this.entries.get(myId);
+    this.aiCount = 0;
+    this._field = null;
+    for (const e of this.entries.values()) if (e.ai) this.aiCount++;
     this.firstFinish = null;
     this.simT = 0;
     this.lastSend = 0;
@@ -196,6 +215,10 @@ export class RaceManager extends Emitter {
       let steps = 0;
       while (this.simT + FIXED_MS <= rt && steps < 60) {
         this._stepMe(this.simT + FIXED_MS);
+        if (this.aiCount) {
+          for (const e of this.entries.values()) if (e.ai) this._stepAI(e, this.simT + FIXED_MS);
+          this._collideLocal();
+        }
         this.simT += FIXED_MS;
         steps++;
       }
@@ -204,7 +227,7 @@ export class RaceManager extends Emitter {
     }
 
     for (const e of this.entries.values()) {
-      if (e.isMe) continue;
+      if (e.isMe || e.ai) continue;
       if (e.lagBase !== null) {
         e.buf.sample(rt - e.lagBase - NET.INTERP_DELAY_MS, e.car);
         // Where the car is drawn, which is slightly behind the last position received.
@@ -256,7 +279,7 @@ export class RaceManager extends Emitter {
     // Cars pass through each other anywhere on the pit tarmac.
     const pitting = this.pit.phase !== 'none' || this.track.onPitLane(car.near, true);
     for (const e of this.entries.values()) {
-      if (e.isMe || e.dnf || e.lagBase === null) continue;
+      if (e.isMe || e.ai || e.dnf || e.lagBase === null) continue;
       // No contact in the pit lane, or between the bridge and the road under it.
       if (pitting || this.track.onPitLane(e.near, true) || Math.abs(car.z - e.car.z) > 20) continue;
       impact = Math.max(impact, resolveCarCar(car, e.car));
@@ -274,6 +297,87 @@ export class RaceManager extends Emitter {
         this.emit('lap', { lap: n, lapTime: times[n - 1] - times[n - 2] });
       }
     }
+  }
+
+  /** One physics step for a computer driver: same controls, physics and pit rules as the player. */
+  _stepAI(e, simT) {
+    const car = e.car;
+    const st = e.pit;
+    let inp = aiInput(e, this.track, this._field || (this._field = [...this.entries.values()]), { mode: this.mode, dt: PHYS.FIXED_DT });
+    // After the flag it keeps steering round the track but slows right down.
+    if (e.finished) inp = { throttle: car.vf < 110 ? 0.4 : 0, brake: car.vf > 150 ? 0.5 : 0, steer: inp.steer, handbrake: false, boost: false };
+    const auto = this._pitControl(e, simT, inp, st);
+    if (auto) inp = auto;
+    if (st.phase === 'stopped') {
+      car.vx = 0;
+      car.vy = 0;
+      car.throttle = 0;
+      car.braking = false;
+      car.skidding = false;
+      car.derive();
+    } else {
+      stepCar(car, inp, this.track, PHYS.FIXED_DT, 1.6);
+    }
+    this._ride(car, car.near);
+    if (e.finished) return;
+    // Stuck (spun into a wall and cannot get going): put the car back on the road where it is.
+    const ai = e.ai;
+    ai.slowT = car.speed < 25 && st.phase === 'none' ? ai.slowT + PHYS.FIXED_DT : 0;
+    if (ai.slowT > 2.5) {
+      const q = this.track.pointAt(car.near.s, this._rp || (this._rp = {}));
+      car.x = q.x;
+      car.y = q.y;
+      car.angle = Math.atan2(q.ty, q.tx);
+      car.vx = 0;
+      car.vy = 0;
+      car.steer = 0;
+      ai.slowT = 0;
+      ai.off = 0;
+      ai.resets = (ai.resets || 0) + 1;
+      this.track.nearest(car.x, car.y, car.hint, car.near);
+    }
+    const crossTime = e.tracker.update(car.near.s, simT);
+    if (crossTime !== null && e.tracker.crossings >= this.laps + 1 && (this.mode !== 'hard' || e.pits > 0)) this._finish(e, crossTime);
+  }
+
+  /**
+   * Contact between the cars simulated on this machine (the player and the computer
+   * drivers). Each pair shares the push and the bounce equally.
+   */
+  _collideLocal() {
+    const list = this._field || (this._field = [...this.entries.values()]);
+    const tr = this.track;
+    const ghost = (e) => (e.isMe ? this.pit.phase !== 'none' : e.pit.phase !== 'none') || tr.onPitLane(e.car.near, true);
+    let impact = 0;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a.isMe && !a.ai) continue;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        if (!b.isMe && !b.ai) continue;
+        const ca = a.car;
+        const cb = b.car;
+        if (Math.abs(ca.x - cb.x) > 60 || Math.abs(ca.y - cb.y) > 60) continue;
+        // Cars pass through each other on the pit tarmac, and between a bridge and the road under it.
+        if (Math.abs(ca.z - cb.z) > 20 || ghost(a) || ghost(b)) continue;
+        const x = ca.x;
+        const y = ca.y;
+        const vx = ca.vx;
+        const vy = ca.vy;
+        const hit = resolveCarCar(ca, cb);
+        const dx = (ca.x - x) / 2;
+        const dy = (ca.y - y) / 2;
+        if (dx === 0 && dy === 0 && hit === 0) continue;
+        ca.x -= dx;
+        ca.y -= dy;
+        cb.x -= dx;
+        cb.y -= dy;
+        cb.vx -= ca.vx - vx;
+        cb.vy -= ca.vy - vy;
+        if (a.isMe || b.isMe) impact = Math.max(impact, hit);
+      }
+    }
+    if (impact > 40) this.emit('impact', impact);
   }
 
   /** Put the car on the road surface: height and nose-up angle on bridges. */
@@ -307,15 +411,14 @@ export class RaceManager extends Emitter {
    * Returns the controls to use, or null when nothing is changed.
    * Phases: none -> in (on the pit road, stop owed) -> stopped -> out (leaving) -> none.
    */
-  _pitControl(me, simT, inp) {
+  _pitControl(me, simT, inp, st = this.pit) {
     const tr = this.track;
     const p = tr.pit;
-    const st = this.pit;
     if (this.mode !== 'hard' || !p) return null;
     const set = (phase) => {
       if (st.phase === phase) return;
       st.phase = phase;
-      this.emit('pit', st);
+      if (me.isMe) this.emit('pit', st);
     };
     if (me.finished) {
       set('none');
@@ -324,6 +427,7 @@ export class RaceManager extends Emitter {
     const car = me.car;
     const HOLD = { throttle: 0, brake: 1, steer: 0, handbrake: false, boost: false };
     if (st.phase === 'stopped') {
+      if (me.ai && simT - st.stopT >= me.ai.cfg.pitMs) st.release = true; // a computer driver's crew works at its own pace
       if (!(st.release && simT - st.stopT >= PIT.MIN_STOP_MS)) return HOLD;
       st.release = false;
       me.pits++;

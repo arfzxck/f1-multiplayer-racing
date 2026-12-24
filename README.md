@@ -53,6 +53,19 @@ In hard mode:
 
 The mode is chosen next to the circuit: on the main menu for practice, by the host in the lobby for a room.
 
+## VS AI
+
+**VS AI** on the main menu starts a 3-lap race on your own against five computer drivers, on the circuit and in the mode chosen there. Nothing is sent over the network; the five cars are simulated in your browser.
+
+| Level | How it drives |
+| --- | --- |
+| Easy | Brakes early, well below top speed, misjudges corners fairly often |
+| Medium | Tidy but not on the limit, the odd mistake |
+| Hard | Quick and consistent, uses the boost, rarely slips up (three mistakes a race at most) |
+| F1 Driver | Professional: racing line, late braking, full use of the boost, one mistake a race at most |
+
+The computer drivers use the same car and controls as a player (throttle, brake, steering, boost) and go through the same physics, barriers, laps and, in hard mode, pit stop. A mistake is a corner taken too fast, so the car runs wide and loses time. They steer round slower cars and lift when there is no room. The logic is in `src/game/AIDriver.js`.
+
 ## Camera views
 
 The game is drawn in 3D with two cameras: **chase** (behind the car, the default) and **cockpit**. Press **C** or the camera button during a race, or choose one in Settings. The choice is saved in the browser.

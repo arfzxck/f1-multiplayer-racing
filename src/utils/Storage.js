@@ -1,5 +1,6 @@
 import { DEFAULT_TRACK, TRACK_IDS } from '../game/Tracks.js';
 import { COLOR_IDS, DESIGN_IDS } from './Constants.js';
+import { AI_IDS, DEFAULT_AI } from '../game/AIDriver.js';
 import { clamp } from './Helpers.js';
 
 const SETTINGS_KEY = 'f1mp.settings.v1';
@@ -33,6 +34,7 @@ export function loadSettings() {
     camera: s.camera === 'cockpit' ? 'cockpit' : 'chase',
     map: TRACK_IDS.includes(s.map) ? s.map : DEFAULT_TRACK,
     mode: s.mode === 'hard' ? 'hard' : 'normal',
+    ai: AI_IDS.includes(s.ai) ? s.ai : DEFAULT_AI,
   };
 }
 export const saveSettings = (s) => write(SETTINGS_KEY, s);

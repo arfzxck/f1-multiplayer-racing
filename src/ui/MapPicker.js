@@ -1,5 +1,6 @@
 import { TRACKS } from '../game/Tracks.js';
 import { MODES } from '../utils/Constants.js';
+import { AI_LEVELS } from '../game/AIDriver.js';
 
 /**
  * A row of choice buttons. `current()` gives the selected id, `canPick()` whether
@@ -26,4 +27,5 @@ export function buildPicker(root, options, current, canPick, onPick) {
 }
 
 export const buildMapPicker = (root, current, canPick, onPick) => buildPicker(root, TRACKS, current, canPick, onPick);
+export const buildAiPicker = (root, current, canPick, onPick) => buildPicker(root, AI_LEVELS, current, canPick, onPick);
 export const buildModePicker = (root, current, canPick, onPick) => buildPicker(root, MODES, current, canPick, onPick);

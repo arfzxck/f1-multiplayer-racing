@@ -21,7 +21,8 @@ import { initLobby } from './ui/Lobby.js';
 import { initHUD } from './ui/HUD.js';
 import { initResults } from './ui/Results.js';
 import { initSettings } from './ui/Settings.js';
-import { buildMapPicker, buildModePicker } from './ui/MapPicker.js';
+import { buildAiPicker, buildMapPicker, buildModePicker } from './ui/MapPicker.js';
+import { aiLevel } from './game/AIDriver.js';
 import { initPitGame } from './ui/PitGame.js';
 
 const params = new URLSearchParams(location.search);
@@ -165,9 +166,39 @@ buildModePicker(
     app.settings.mode = id;
     saveSettings(app.settings);
     modeNote();
+const aiNote = () => {
+  $('#menu-ai-note').textContent = `VS AI: ${aiLevel(app.settings.ai).blurb}.`;
+};
+buildAiPicker(
+  $('#menu-ai'),
+  () => app.settings.ai,
+  () => true,
+  (id) => {
+    app.audio.play('click');
+    app.settings.ai = id;
+    saveSettings(app.settings);
+    aiNote();
+  },
+);
+aiNote();
   },
 );
 modeNote();
+const aiNote = () => {
+  $('#menu-ai-note').textContent = `VS AI: ${aiLevel(app.settings.ai).blurb}.`;
+};
+buildAiPicker(
+  $('#menu-ai'),
+  () => app.settings.ai,
+  () => true,
+  (id) => {
+    app.audio.play('click');
+    app.settings.ai = id;
+    saveSettings(app.settings);
+    aiNote();
+  },
+);
+aiNote();
 
 // ---------------------------------------------------------------------------
 // Pit stops (hard mode)
@@ -308,12 +339,14 @@ app.backToLobby = () => {
   lobby.render();
 };
 
-app.startPractice = () => {
+// Alone on the track, or (vsAi) a race against five computer drivers. A rematch repeats the last choice.
+app.startPractice = (vsAi = app.soloVsAi) => {
   app.audio.unlock();
   if (app.room) app.leaveRoom(false);
   app.solo = true;
+  app.soloVsAi = !!vsAi;
   const name = app.profile.name.trim() || 'You';
-  app.race.startSolo({ ...app.profile, name }, 3, app.settings.map, app.settings.mode);
+  app.race.startSolo({ ...app.profile, name }, 3, app.settings.map, app.settings.mode, vsAi ? app.settings.ai : null);
 };
 
 // ---------------------------------------------------------------------------

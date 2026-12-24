@@ -60,7 +60,8 @@ export function initMenu(app) {
       const act = b.dataset.act;
       if (act === 'play' || act === 'create') openPlay('create');
       else if (act === 'join') openPlay('join');
-      else if (act === 'practice') app.startPractice();
+      else if (act === 'practice') app.startPractice(false);
+      else if (act === 'vsai') app.startPractice(true);
       else if (act === 'howto') showScreen('howto');
       else if (act === 'settings') showScreen('settings');
     }),
