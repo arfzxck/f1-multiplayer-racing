@@ -567,22 +567,74 @@ await test('a client that reports an impossibly early finish time is clamped', a
 // ---------------------------------------------------------------------------
 console.log('Pit stops (hard mode)');
 for (const def of TRACKS) {
-  await test(`${def.name}: the pit lane is tarmac inside the barriers, with a wider wall only on its side`, () => {
+  await test(`${def.name}: the pit lane is a road of its own, behind a pit wall, joined to the track at both ends`, () => {
     const t = new Track(def.id);
     const p = t.pit;
+    const R = PHYS.CAR_RADIUS;
     assert.ok(p, 'has a pit lane');
     const near = {};
+    const put = (ds, lat) => {
+      const q = t.pointAt(t.length + ds);
+      return t.nearest(q.x - q.ty * lat, q.y + q.tx * lat, q.idx, near);
+    };
+    for (let ds = -p.before - 300; ds <= p.after + 300; ds += 10) {
+      const q = t.pointAt(t.length + ds);
+      if (ds >= -p.before && ds <= p.after) assert.equal(t.curv[q.idx], 0, `pit road lies along the straight at ${ds}`);
+      put(ds, t.pitOffset(ds));
+      assert.equal(t.fit(near, R), near.dist, `middle of the pit road is clear of walls at ${ds}`);
+      assert.ok(t.onPitLane(near, true) || near.dist <= t.half, `tarmac all the way at ${ds}`);
+    }
+    // Entry and exit: the road starts on the track and ends on it.
+    for (const ds of [-p.before, p.after]) assert.ok(Math.abs(t.pitOffset(ds)) < t.half, 'joins the asphalt');
+    // Behind the wall: a car cannot cross between track and pit road.
+    const mid = (p.wallIn + p.lane - p.w) / 2;
+    for (let ds = -p.before + p.turn + 20; ds <= p.after - p.turn - 20; ds += 40) {
+      const q = t.pitAt(ds);
+      assert.ok(q.split && p.lane - p.w - p.wallIn >= 8, 'pit wall has thickness');
+      put(ds, p.side * mid);
+      assert.notEqual(t.fit(near, R), near.dist, `inside the pit wall at ${ds}`);
+      put(ds, p.side * (p.wallIn - R - 1));
+      assert.equal(t.fit(near, R), near.dist, 'track side of the wall is free');
+      assert.ok(!t.onPitLane(near), 'and is not the pit lane');
+      put(ds, p.side * (p.outer + 5));
+      assert.equal(t.fit(near, R), p.outer - R, 'outer wall of the pit road');
+    }
+    put(p.boxDs, p.side * p.lane);
+    assert.ok(t.onPitLane(near), 'the box is on the pit lane');
+    put(p.boxDs, -p.side * p.lane);
+    assert.ok(!t.onPitLane(near) && t.fit(near, R) === t.limit - R, 'the other side of the road is unchanged');
+    // The pit road stays clear of every other part of the lap.
     for (let ds = -p.before; ds <= p.after; ds += 20) {
       const q = t.pointAt(t.length + ds);
-      const off = t.pitOffset(ds);
-      t.nearest(q.x - q.ty * off, q.y + q.tx * off, q.idx, near);
-      assert.ok(near.dist <= t.limitAt(near) - PHYS.CAR_RADIUS, `pit line inside the wall at ${ds}`);
+      const x = q.x - q.ty * p.side * p.outer;
+      const y = q.y + q.tx * p.side * p.outer;
+      for (let j = 0; j < t.n; j += 2) {
+        const dj = Math.abs(t.lineDs(t.cum[j]) - ds);
+        if (dj < 600) continue;
+        assert.ok(Math.hypot(x - t.px[j], y - t.py[j]) > t.limit + 10, `pit road clear of the track at ${ds}`);
+      }
     }
-    const box = t.pointAt(t.length + p.boxDs);
-    t.nearest(box.x - box.ty * p.side * p.lane, box.y + box.tx * p.side * p.lane, box.idx, near);
-    assert.ok(t.onPitLane(near), 'the box is on the pit lane');
-    t.nearest(box.x + box.ty * p.side * p.lane, box.y - box.tx * p.side * p.lane, box.idx, near);
-    assert.ok(!t.onPitLane(near) && t.limitAt(near) === t.limit, 'the other side of the road is unchanged');
+  });
+  await test(`${def.name}: a car driven into the pit wall or the walls of the pit road is turned back`, () => {
+    const t = new Track(def.id);
+    const p = t.pit;
+    for (const [lat0, steer, check] of [
+      [p.side * (p.wallIn - 30), p.side * 0.5, (c) => c.near.dist <= p.wallIn - PHYS.CAR_RADIUS + 0.01], // from the track into the pit wall
+      [p.side * p.lane, -p.side * 0.5, (c) => c.near.dist >= p.lane - p.w + PHYS.CAR_RADIUS - 0.01], // from the pit road into the pit wall
+      [p.side * p.lane, p.side * 0.5, (c) => c.near.dist <= p.outer - PHYS.CAR_RADIUS + 0.01], // into the outer wall
+    ]) {
+      const q = t.pointAt(t.length + p.boxDs - 150);
+      const car = new Car('w', 'W', 'red', 'arrow');
+      car.place({ x: q.x - q.ty * lat0, y: q.y + q.tx * lat0, angle: Math.atan2(q.ty, q.tx) });
+      t.nearest(car.x, car.y, q.idx, car.near);
+      car.hint = car.near.idx;
+      let hits = 0;
+      for (let i = 0; i < 150; i++) {
+        if (stepCar(car, { throttle: 0.6, brake: 0, steer, handbrake: false, boost: false }, t, PHYS.FIXED_DT) > 0) hits++;
+        assert.ok(check(car), `stayed on its side of the wall (step ${i}, dist ${car.near.dist.toFixed(1)})`);
+      }
+      assert.ok(hits > 0, 'touched the wall');
+    }
   });
 }
 
@@ -603,7 +655,7 @@ function soloRace(map, mode, laps, onLap, fromGo = false) {
     }
     if (st.phase === 'out') log.stopMs = now - stoppedAt;
   });
-  race.on('impact', () => race.pit.phase !== 'none' && log.impacts++);
+  race.on('impact', (v) => race.pit.phase !== 'none' && (log.impacts++, process.env.PITDBG && console.log('impact', v, race.pit.phase, t.lineDs(race.me.car.near.s), race.me.car.near.lat, race.me.car.speed)));
   race.on('lap', (l) => onLap && onLap(race, l));
   race.on('go', () => fromGo && onLap(race));
   race.on('finish', (f) => (log.finished = f));

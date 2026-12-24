@@ -184,22 +184,48 @@ export class Renderer3D {
       add(this._ribbon(0, n, o, 18, o7, 18, cap), 0);
       add(this._ribbon(0, n, o7, 18, o7, 0, cap), 0);
     }
-    // Pit lane: tarmac beside the start straight, a stop box and a sign at the entry
+    // Pit road: leaves the track before the start straight, runs behind the pit wall
+    // and rejoins after the line.
     if (t.pit) {
       const p = t.pit;
-      const inner = p.side * (t.half + 5);
-      const outer = (i) => p.side * (t.half + 5 + (p.outer - 4 - t.half - 5) * t.pitF[i]);
-      add(this._ribbon(p.fromIdx, p.toIdx, inner, 0.6, outer, 0.6, () => 0x3a3d46), 4);
+      const q = {};
+      const at = (i) => t.pitAt(t.lineDs(t.cum[i]), q);
+      const edge = (k) => (i) => p.side * (at(i).c + k);
+      add(this._ribbon(p.fromIdx, p.toIdx, edge(-p.w), 0.5, edge(p.w), 0.5, () => 0x3a3d46), 3);
+      // The pit wall, and a white line along each side of the road behind it
+      let a = -1;
+      let b = -1;
+      for (let k = p.fromIdx; k <= p.toIdx; k++) {
+        if (!at(k % n).split) continue;
+        if (a < 0) a = k;
+        b = k;
+      }
+      if (a >= 0) {
+        const trackFace = (i) => p.side * at(i).wall;
+        const laneFace = (i) => p.side * Math.max(at(i).wall, q.c - p.w);
+        const stripe = (k) => (Math.floor(k / 6) % 2 ? 0x1c4fa0 : 0xe6e9ee);
+        add(this._ribbon(a - 1, b + 1, trackFace, 0, trackFace, 15, stripe), 0);
+        add(this._ribbon(a - 1, b + 1, laneFace, 0, laneFace, 15, stripe), 0);
+        add(this._ribbon(a - 1, b + 1, trackFace, 15, laneFace, 15, () => 0x9aa1ad), 0);
+        add(this._ribbon(a, b, edge(-p.w + 3), 0.6, edge(-p.w + 6), 0.6, () => 0xf0f2f5), 5);
+        add(this._ribbon(a, b, edge(p.w - 6), 0.6, edge(p.w - 3), 0.6, () => 0xf0f2f5), 5);
+      }
       const box = t.pointAt(t.length + p.boxDs);
       const ang = Math.atan2(box.ty, box.tx);
       const bx = box.x - box.ty * p.side * p.lane;
       const by = box.y + box.tx * p.side * p.lane;
-      this._decal(bx, by, 64, 40, ang, new THREE.MeshBasicMaterial({ color: 0xffd21a }), 6);
-      this._decal(bx, by, 56, 32, ang, new THREE.MeshBasicMaterial({ color: 0x3a3d46 }), 7);
-      for (const ds of [-p.before + 40, p.boxDs]) {
-        const q = t.pointAt(t.length + ds);
-        const sign = this._label(ds === p.boxDs ? 'PIT STOP' : 'PIT LANE', 110);
-        sign.position.set(q.x - q.ty * p.side * (p.outer + 14), 44, q.y + q.tx * p.side * (p.outer + 14));
+      this._decal(bx, by, 64, 2 * p.w - 16, ang, new THREE.MeshBasicMaterial({ color: 0xffd21a }), 6);
+      this._decal(bx, by, 56, 2 * p.w - 24, ang, new THREE.MeshBasicMaterial({ color: 0x3a3d46 }), 7);
+      // Speed limit lines across the pit road
+      for (const ds of [p.slowDs, p.fastDs]) {
+        const l = t.pointAt(t.length + ds);
+        const off = t.pitOffset(ds);
+        this._decal(l.x - l.ty * off, l.y + l.tx * off, 5, 2 * p.w - 8, ang, new THREE.MeshBasicMaterial({ color: 0xf0f2f5 }), 6);
+      }
+      for (const [ds, text] of [[-p.before + 60, 'PIT ENTRY'], [p.boxDs, 'PIT STOP'], [p.after - 60, 'PIT EXIT']]) {
+        const s = t.pointAt(t.length + ds);
+        const sign = this._label(text, 110);
+        sign.position.set(s.x - s.ty * p.side * (p.outer + 14), 44, s.y + s.tx * p.side * (p.outer + 14));
         this.world.add(sign);
       }
     }
@@ -388,7 +414,9 @@ export class Renderer3D {
     g.rotation.y = -Math.atan2(p.ty, p.tx);
     const dark = new THREE.MeshLambertMaterial({ color: 0x1a1b20 });
     const w = t.half + 30;
-    for (const z of [-w, w]) {
+    for (const side of [-1, 1]) {
+      // On the pit side the post stands on the pit wall, never on the pit road.
+      const z = t.pit && t.pit.side === side ? side * (t.pit.wallIn + 5) : side * w;
       const post = new THREE.Mesh(new THREE.BoxGeometry(8, 70, 8), dark);
       post.position.set(0, 35, z);
       g.add(post);

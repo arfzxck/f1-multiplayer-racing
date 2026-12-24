@@ -1,27 +1,27 @@
 import { PHYS } from '../utils/Constants.js';
 
 /**
- * Keep the car inside the barriers. The barrier is the set of points further than
- * the track limit from the centreline (wider beside the pit lane), which matches how
- * the track is drawn.
+ * Keep the car inside the barriers: the walls on both sides of the track, and around
+ * the pit road and its pit wall.
  * Returns the impact speed (0 when there was no hit).
  */
 export function resolveBarrier(car, track) {
   const near = car.near;
-  const max = track.limitAt(near) - PHYS.CAR_RADIUS;
-  if (near.dist <= max) return 0;
-  const over = near.dist - max;
+  const to = track.fit(near, PHYS.CAR_RADIUS);
+  if (to === near.dist) return 0;
+  const over = near.dist - to; // positive: pushed back towards the centreline
+  const sgn = over > 0 ? 1 : -1;
   car.x -= near.nx * over;
   car.y -= near.ny * over;
-  const vn = car.vx * near.nx + car.vy * near.ny;
+  near.dist = to;
+  const vn = (car.vx * near.nx + car.vy * near.ny) * sgn;
   if (vn <= 0) return 0;
-  car.vx -= (1 + PHYS.RESTITUTION) * vn * near.nx;
-  car.vy -= (1 + PHYS.RESTITUTION) * vn * near.ny;
+  car.vx -= (1 + PHYS.RESTITUTION) * vn * near.nx * sgn;
+  car.vy -= (1 + PHYS.RESTITUTION) * vn * near.ny * sgn;
   // Scraping along a wall costs speed too.
   const scrub = 1 - Math.min(0.35, vn / 900);
   car.vx *= scrub;
   car.vy *= scrub;
-  near.dist = max;
   return vn;
 }
 

@@ -362,12 +362,14 @@ export class RaceManager extends Emitter {
         this.emit('pit', st);
         return { throttle: 0, brake: 1, steer: 0, handbrake: false, boost: false };
       }
-      if (ds < -p.before) target = Math.sqrt(PIT.SPEED * PIT.SPEED + 2 * 600 * (-p.before - ds));
+      if (ds < p.slowDs) target = Math.sqrt(PIT.SPEED * PIT.SPEED + 2 * 600 * (p.slowDs - ds)); // slow down for the speed limit line
       target = Math.min(target, Math.max(14, Math.sqrt(2 * 300 * Math.max(0, toBox - 3))));
     } else if (ds > p.after - 10 && ds < p.after + 400) {
       st.phase = 'none';
       this.emit('pit', st);
       return null;
+    } else if (ds > p.fastDs) {
+      target = PHYS.VTOP; // past the end of the speed limit: accelerate down the exit road
     }
     const err = target - car.vf;
     return { throttle: err > 0 ? clamp(err / 40, 0, 1) : 0, brake: err < -4 ? clamp(-err / 25, 0, 1) : 0, steer: clamp(da * 3, -1, 1), handbrake: false, boost: false };

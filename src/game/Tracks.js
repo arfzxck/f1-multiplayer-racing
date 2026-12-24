@@ -39,7 +39,7 @@ export const TRACKS = [
     // The back straight crosses over the lap on a bridge
     // Long, gentle ramps: up along the straight, down through the fast left.
     bridge: { from: { x: 1530, y: 2000 }, to: { x: 3100, y: 1640 }, cross: { x: 2500, y: 2000 }, rampUp: 800, rampDown: 650, height: 62 },
-    pit: { side: 1, before: 900, after: 400, outer: 150 },
+    pit: { side: 1, before: 900, after: 700, width: 64 },
     theme: { ground: '#226a2d', verge: 0x2f8a3d, trees: 380 },
     grandstands: [
       { x: 3500, y: 620, w: 700, h: 110, label: NAMES[0] },
@@ -50,7 +50,7 @@ export const TRACKS = [
       { x: 330, y: 1250, w: 110, h: 560, label: NAMES[5] },
     ],
     buildings: [
-      { x: 3600, y: 1065, w: 1200, h: 100, kind: 'pit' },
+      { x: 3750, y: 1095, w: 1050, h: 100, kind: 'pit' },
       { x: 3800, y: 1250, w: 500, h: 110 },
     ],
     lakes: [{ x: 1500, y: 1650, rx: 380, ry: 120 }],
@@ -63,7 +63,7 @@ export const TRACKS = [
     half: 80,
     runoff: 70,
     start: { x: 2600, y: 2100 },
-    pit: { side: 1, before: 1000, after: 400, outer: 150 },
+    pit: { side: 1, before: 1000, after: 600, width: 64 },
     verts: [
       { x: 4000, y: 2100, r: 230 }, // final hairpin, exit
       { x: 1100, y: 2100, r: 150 }, // turn 1
@@ -93,7 +93,7 @@ export const TRACKS = [
       { x: 3300, y: 2950, w: 700, h: 100, label: NAMES[5] },
     ],
     buildings: [
-      { x: 1900, y: 1820, w: 1700, h: 110, kind: 'pit' },
+      { x: 2250, y: 1790, w: 1100, h: 110, kind: 'pit' },
       { x: 2400, y: 1150, w: 500, h: 300 },
     ],
     lakes: [{ x: 3050, y: 1480, rx: 330, ry: 130 }],
@@ -106,7 +106,7 @@ export const TRACKS = [
     half: 60,
     runoff: 16,
     start: { x: 2000, y: 1000 },
-    pit: { side: 1, before: 1000, after: 400, outer: 125 },
+    pit: { side: 1, before: 1000, after: 700, width: 56 },
     verts: [
       { x: 700, y: 1000, r: 110 }, // last corner
       { x: 3800, y: 1000, r: 110 }, // first corner

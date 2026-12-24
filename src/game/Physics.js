@@ -89,7 +89,7 @@ export function stepCar(car, inp, track, dt, sensitivity = 1) {
 
   track.nearest(car.x, car.y, car.hint, car.near);
   car.hint = car.near.idx;
-  car.offTrack = car.near.dist > track.half + 6 && !track.onPitLane(car.near);
+  car.offTrack = car.near.dist > track.half + 6 && !track.onPitLane(car.near, true);
   const impact = resolveBarrier(car, track);
 
   car.throttle = throttle;
