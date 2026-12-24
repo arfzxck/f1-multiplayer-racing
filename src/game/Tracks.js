@@ -4,7 +4,7 @@
 // radius r, which gives true straights joined by circular arcs. The start/finish line
 // lies on the edge from the first vertex to the second.
 //
-// Suzuka, Sepang, Monaco and the Nürburgring are hand-drawn approximations that follow the corner sequence and overall shape of the real places; they are not
+// Suzuka, Sepang, Monaco, the Nürburgring and Qatar are hand-drawn approximations that follow the corner sequence and overall shape of the real places; they are not
 // surveyed copies and carry no official branding.
 
 const NAMES = ['ARIF', 'BECKY BEK GONZALEZ', 'MADNO', 'ZANCOOL', 'YEOP US', 'FAIRUZ HOSNI'];
@@ -194,6 +194,47 @@ export const TRACKS = [
       { x: 3000, y: 1500, w: 400, h: 250 },
     ],
     lakes: [{ x: 3350, y: 3900, rx: 350, ry: 140 }],
+    water: [],
+  },
+  {
+    id: 'qatar',
+    name: 'Qatar',
+    blurb: 'Desert circuit: a very long straight and fast, flowing corners',
+    half: 80,
+    runoff: 70,
+    start: { x: 3000, y: 900 },
+    pit: { side: 1, before: 1000, after: 700, width: 64 },
+    verts: [
+      { x: 900, y: 900, r: 260 }, // last corner
+      { x: 5400, y: 900, r: 200 }, // turn 1
+      { x: 5400, y: 1450, r: 200 }, // turn 2, left
+      { x: 5950, y: 1800, r: 220 }, // turn 3
+      { x: 5950, y: 2700, r: 300 }, // turns 4 and 5, one long right
+      { x: 4900, y: 2700, r: 180 }, // turn 6, tight left
+      { x: 4900, y: 3500, r: 220 },
+      { x: 3900, y: 3500, r: 250 },
+      { x: 3900, y: 2400, r: 200 },
+      { x: 2900, y: 2400, r: 180 }, // turn 10, tight left
+      { x: 2900, y: 3300, r: 220 },
+      { x: 1700, y: 3300, r: 350 }, // the fast triple right
+      { x: 1700, y: 2000, r: 250 },
+      { x: 900, y: 2000, r: 250 },
+    ],
+    theme: { ground: '#c7a56c', verge: 0xb9975c, trees: 26 },
+    grandstands: [
+      { x: 2000, y: 620, w: 700, h: 110, label: NAMES[0] },
+      { x: 2750, y: 620, w: 700, h: 110, label: NAMES[1] },
+      { x: 3500, y: 620, w: 700, h: 110, label: NAMES[2] },
+      { x: 5600, y: 700, w: 110, h: 560, label: NAMES[3] },
+      { x: 6150, y: 2000, w: 110, h: 560, label: NAMES[4] },
+      { x: 580, y: 1200, w: 110, h: 600, label: NAMES[5] },
+    ],
+    buildings: [
+      { x: 2500, y: 1095, w: 1050, h: 100, kind: 'pit' },
+      { x: 2000, y: 1400, w: 500, h: 280, color: 0xe6dcc8 },
+      { x: 4300, y: 1500, w: 420, h: 420, tall: 110, color: 0xe6dcc8 },
+    ],
+    lakes: [],
     water: [],
   },
 ];

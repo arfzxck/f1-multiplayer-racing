@@ -4,24 +4,25 @@
 // An AI car is driven through exactly the same controls as a player (throttle, brake,
 // steering, boost) and runs through the same physics, barriers and pit rules. The
 // levels differ in how close to the limit the driver goes and how often it gets it wrong.
-import { PHYS } from '../utils/Constants.js';
+import { PHYS, TRACK } from '../utils/Constants.js';
 import { clamp, wrapAngle } from '../utils/Helpers.js';
+import { racingLine } from './RacingLine.js';
 
 /**
  * grip:    share of the car's cornering grip the driver dares to use
  * brake:   share of the braking power it counts on (lower = brakes earlier)
  * top:     share of top speed it reaches on the straights
- * line:    how much of the road it uses for a racing line (0 = follows the middle)
+ * line:    how much of the ideal racing line it uses (0 = follows the middle of the road, 1 = the full width)
  * boost:   uses the boost on straights
  * mistake: chance of misjudging any one corner (arrives too fast and runs wide)
  * maxMistakes: cap on mistakes in a whole race (null = no cap)
  * pitMs:   how long its pit crew takes
  */
 export const AI_LEVELS = [
-  { id: 'easy', name: 'Easy', blurb: 'Brakes early, takes it steady, gets corners wrong fairly often', grip: 0.5, brake: 0.45, top: 0.8, line: 0.15, boost: false, mistake: 0.1, maxMistakes: null, pitMs: 5200 },
-  { id: 'medium', name: 'Medium', blurb: 'A fair club racer: tidy, not on the limit, the odd mistake', grip: 0.66, brake: 0.58, top: 0.92, line: 0.4, boost: false, mistake: 0.05, maxMistakes: null, pitMs: 3800 },
-  { id: 'hard', name: 'Hard', blurb: 'Quick and consistent, uses the boost, rarely slips up', grip: 0.7, brake: 0.7, top: 0.965, line: 0.65, boost: true, mistake: 0.02, maxMistakes: 3, pitMs: 2800 },
-  { id: 'pro', name: 'F1 Driver', blurb: 'Professional: racing line, late braking, one mistake a race at most', grip: 0.88, brake: 0.95, top: 1, line: 0.85, boost: true, mistake: 0.012, maxMistakes: 1, pitMs: 2200 },
+  { id: 'easy', name: 'Easy', blurb: 'Stays near the middle of the road, brakes early, gets corners wrong fairly often', grip: 0.45, brake: 0.45, top: 0.82, line: 0.2, boost: false, mistake: 0.1, maxMistakes: null, pitMs: 5200 },
+  { id: 'medium', name: 'Medium', blurb: 'A fair club racer: half a racing line, not on the limit, the odd mistake', grip: 0.58, brake: 0.6, top: 0.93, line: 0.5, boost: false, mistake: 0.05, maxMistakes: null, pitMs: 3800 },
+  { id: 'hard', name: 'Hard', blurb: 'Quick and consistent, most of the racing line, uses the boost, rarely slips up', grip: 0.7, brake: 0.78, top: 0.98, line: 0.8, boost: true, mistake: 0.02, maxMistakes: 3, pitMs: 2800 },
+  { id: 'pro', name: 'F1 Driver', blurb: 'Professional: the full racing line, late braking, boost out of every corner, one mistake a race at most', grip: 0.85, brake: 0.95, top: 1, line: 1, boost: true, mistake: 0.012, maxMistakes: 1, pitMs: 2200 },
 ];
 export const AI_IDS = AI_LEVELS.map((l) => l.id);
 export const DEFAULT_AI = 'medium';
@@ -73,8 +74,8 @@ function nextCorner(track, s, idx, reach) {
  * Controls for one AI car for the next physics step.
  * @param e      race entry: { car, ai, pits, finished, tracker }
  * @param track  the circuit
- * @param others the other race entries (for traffic)
- * @param ctx    { mode, dt, ghosts } ghosts: cars pass through each other, so traffic is ignored
+ * @param others unused (cars pass through each other in a VS AI race)
+ * @param ctx    { mode, dt }
  */
 export function aiInput(e, track, others, ctx) {
   const car = e.car;
@@ -82,12 +83,13 @@ export function aiInput(e, track, others, ctx) {
   const cfg = ai.cfg;
   const near = car.near;
   const speed = car.speed;
-  const half = track.half;
+  const n = track.n;
+  const L = racingLine(track, cfg);
+  const i = near.idx;
 
-  // --- how fast: the slowest of every corner ahead allows, braking in time ---
+  // --- judging the next corner: this is where a mistake is made ---
   const nc = nextCorner(track, near.s, near.idx, 700);
   if (nc && nc.k !== ai.corner) {
-    // Judging a new corner: this is where a mistake is made.
     ai.corner = nc.k;
     ai.hot = -1;
     if ((cfg.maxMistakes === null || ai.mistakes < cfg.maxMistakes) && ai.rnd() < cfg.mistake) {
@@ -95,29 +97,12 @@ export function aiInput(e, track, others, ctx) {
       ai.mistakes++;
     }
   }
-  let target = PHYS.VTOP * cfg.top * ai.pace;
-  let clear = 900; // distance to the next corner worth braking for
-  const R = track.cornerRanges;
-  for (let d = 0; d <= 900; d += 30) {
-    track.pointAt(near.s + d, p);
-    const k = Math.abs(track.curv[p.idx]);
-    if (k <= 0) continue;
-    // A racing line straightens the corner a little.
-    let grip = cfg.grip * ai.pace * (1 + cfg.line * 0.08);
-    if (ai.hot >= 0 && p.idx >= R[ai.hot].start && p.idx < R[ai.hot].end) grip = Math.max(grip * 1.6, 1.3); // well over what the tyres can hold
-    const vc = Math.sqrt((PHYS.LAT_ACC * grip) / k);
-    const v = Math.sqrt(vc * vc + 2 * PHYS.BRAKE * cfg.brake * d);
-    if (v < target) target = v;
-    if (vc < PHYS.VTOP * 0.9 && d < clear) clear = d;
-  }
 
-  // --- where on the road: outside on the way in, inside at the apex ---
-  const A = cfg.line * (half - 26);
-  let want = 0;
-  if (nc) {
-    if (nc.d === 0) want = nc.dir * A;
-    else if (nc.d < 420) want = -nc.dir * A * clamp((420 - nc.d) / 200, 0, 1);
-  }
+  // --- how fast: the speed planned for this point of the racing line ---
+  const lead = Math.round((speed * 0.05) / TRACK.SAMPLE_STEP);
+  const j = (i + lead) % n;
+  let target = (cfg.boost ? L.vb[j] : L.v[j]) * ai.pace;
+  if (ai.hot >= 0 && nc && nc.k === ai.hot) target *= 1.3; // arrives too fast and runs wide
 
   // --- pit stop (hard mode): steer along the pit road, the game does the speed limit and the halt ---
   const pit = track.pit;
@@ -134,43 +119,30 @@ export function aiInput(e, track, others, ctx) {
     }
   }
 
-  // --- traffic: go round a slower car ahead, lift if there is no room ---
-  let lift = false;
-  if (!pitSteer && !ctx.ghosts) {
-    const myLat = near.lat || 0;
-    for (const o of others) {
-      if (o === e || o.dnf) continue;
-      const oc = o.car;
-      const on = o.isMe ? oc.near : o.near;
-      if (!on || on.s === undefined) continue;
-      let gap = on.s - near.s;
-      if (gap < -track.length / 2) gap += track.length;
-      if (gap > track.length / 2) gap -= track.length;
-      if (gap < 4 || gap > 60 + speed * 0.18) continue;
-      if (Math.abs((oc.z || 0) - (car.z || 0)) > 20) continue;
-      const oLat = on.lat || 0;
-      const side = Math.abs(oLat - myLat);
-      if (side > 34 || oc.speed > speed + 25) continue;
-      // Pass on the side with more room.
-      const dir = oLat > 0 ? -1 : 1;
-      want = clamp(oLat + dir * 40, -(half - 18), half - 18);
-      if (gap < 34 && side < 24) lift = true;
-    }
+  // --- steering: aim at a point ahead on the line ---
+  let tx;
+  let ty;
+  if (pitSteer) {
+    const look = 50 + speed * 0.22;
+    track.pointAt(near.s + look, q);
+    const off = track.pitOffset(track.lineDs(near.s) + look);
+    tx = q.x - q.ty * off;
+    ty = q.y + q.tx * off;
+  } else {
+    const k = (i + Math.max(3, Math.round((38 + speed * 0.13) / TRACK.SAMPLE_STEP))) % n;
+    tx = track.px[k] - track.ty[k] * L.off[k];
+    ty = track.py[k] + track.tx[k] * L.off[k];
   }
-  ai.off += clamp(want - ai.off, -140 * ctx.dt, 140 * ctx.dt);
+  const da = wrapAngle(Math.atan2(ty - car.y, tx - car.x) - car.angle);
 
-  // --- steering: aim at a point ahead on the chosen line ---
-  const look = (pitSteer ? 50 : 70) + speed * (pitSteer ? 0.22 : 0.25);
-  track.pointAt(near.s + look, q);
-  const off = pitSteer ? track.pitOffset(track.lineDs(near.s) + look) : ai.off;
-  const da = wrapAngle(Math.atan2(q.y + q.tx * off - car.y, q.x - q.ty * off - car.x) - car.angle);
-
-  let throttle = speed < target ? 1 : 0;
-  let brake = speed > target + 20 ? 1 : 0;
-  if (lift && speed > 60) {
-    throttle = 0;
-    if (speed > target - 40) brake = Math.max(brake, 0.4);
+  const throttle = speed < target ? 1 : 0;
+  const brake = speed > target + 12 ? clamp((speed - target) / 40, 0.3, 1) : 0;
+  // Boost in long bursts (stopping and starting wastes the recharge), wherever there is
+  // a stretch of acceleration ahead: out of slow corners and down the straights.
+  let boost = false;
+  if (cfg.boost && !pitSteer && throttle === 1 && !car.offTrack && Math.abs(da) < 0.35) {
+    const ahead = L.vb[(i + 22) % n] * ai.pace;
+    boost = ahead > speed + 15 && (car.boosting || car.boostEnergy > 0.45);
   }
-  const boost = cfg.boost && !pitSteer && throttle === 1 && clear > 380 && Math.abs(da) < 0.14 && !car.offTrack;
-  return { throttle, brake, steer: clamp(da * 3, -1, 1), handbrake: false, boost };
+  return { throttle, brake, steer: clamp(da * 3.2, -1, 1), handbrake: false, boost };
 }

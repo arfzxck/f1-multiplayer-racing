@@ -1,6 +1,6 @@
 # F1 Multiplayer Racing
 
-A 3D arcade racing game for the browser. Up to 6 players race each other in real time on a choice of four circuits. One player creates a room, shares the 6-character code, and everyone else joins with it.
+A 3D arcade racing game for the browser. Up to 6 players race each other in real time on a choice of five circuits. One player creates a room, shares the 6-character code, and everyone else joins with it.
 
 **Play:** https://arfzxck.github.io/f1-multiplayer-racing/
 
@@ -27,12 +27,13 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 | --- | --- |
 | Suzuka | Figure of eight: the back straight crosses the lap on a bridge. Esses, hairpin, chicane |
 | Sepang | Two long straights joined by a big hairpin, fast sweepers |
+| Qatar | Desert circuit: a very long start straight, then fast, flowing corners with two tight lefts |
 | Nürburgring | Diagonal start straight, sharp first corner, the arena, a long run down to the far hairpin and back up to the long diagonal and the chicane |
 | Monaco | Narrow streets with walls right at the kerb, a tight hairpin and a tunnel |
 
 Pick a circuit on the main menu for practice. In a room the host picks it in the lobby and everyone races on it; a room you create starts on your menu choice.
 
-All four are hand-drawn approximations that follow the corner sequence and overall shape of the real places. They are not surveyed copies and use no official branding. Circuits are defined in `src/game/Tracks.js` as a list of corner points, so adding another is a matter of adding one entry (`npm test` checks that a new layout closes, only crosses itself at a bridge, has a usable pit lane and can be lapped).
+All five are hand-drawn approximations that follow the corner sequence and overall shape of the real places. They are not surveyed copies and use no official branding. Circuits are defined in `src/game/Tracks.js` as a list of corner points, so adding another is a matter of adding one entry (`npm test` checks that a new layout closes, only crosses itself at a bridge, has a usable pit lane and can be lapped).
 
 ## Game modes
 
@@ -59,10 +60,12 @@ The mode is chosen next to the circuit: on the main menu for practice, by the ho
 
 | Level | How it drives |
 | --- | --- |
-| Easy | Brakes early, well below top speed, misjudges corners fairly often |
-| Medium | Tidy but not on the limit, the odd mistake |
-| Hard | Quick and consistent, uses the boost, rarely slips up (three mistakes a race at most) |
-| F1 Driver | Professional: racing line, late braking, full use of the boost, one mistake a race at most |
+| Easy | Stays near the middle of the road, brakes early, well below top speed, misjudges corners fairly often |
+| Medium | Half a racing line, tidy but not on the limit, the odd mistake |
+| Hard | Most of the racing line, quick and consistent, uses the boost, three mistakes a race at most |
+| F1 Driver | Professional: the full racing line, late braking, boost out of every corner, one mistake a race at most |
+
+Every circuit has a racing line worked out when it loads (`src/game/RacingLine.js`): the smoothest path that still fits on the asphalt, out wide on the way into a corner, across the apex and out wide again, with a speed for every point that the corner allows and that can be braked for. Each level uses a share of that line and of the car's grip and brakes.
 
 The computer drivers use the same car and controls as a player (throttle, brake, steering, boost) and go through the same physics, barriers, laps and, in hard mode, pit stop. A mistake is a corner taken too fast, so the car runs wide and loses time. In VS AI the cars pass through each other, so there is no car-to-car contact and nobody can be punted off; the barriers are still solid. The logic is in `src/game/AIDriver.js`.
 
