@@ -881,7 +881,7 @@ console.log('VS AI');
         assert.ok(pace[AI_IDS[k]][c] < pace[AI_IDS[k - 1]][c] - 500, `${AI_IDS[k]} beats ${AI_IDS[k - 1]} on ${TRACKS[c].name}`);
       }
     }
-    assert.equal(AI_LEVELS.find((l) => l.id === 'pro').maxMistakes, 1, 'an F1 Driver makes one mistake a race at most');
+    assert.equal(AI_LEVELS.find((l) => l.id === 'pro').maxMistakes, 0, 'an F1 Driver makes no mistakes');
   });
   await test('hard mode: every computer driver makes its pit stop and is classified', () => {
     for (const def of TRACKS) {
@@ -1143,7 +1143,7 @@ console.log('Extreme mode');
     assert.equal(log.race.me.car.tyreK, 1, 'and is not counted as worn at the flag');
   });
 
-  await test('extreme: a sixth lap on the same tyres cuts the top speed by 80%, a stop restores it', () => {
+  await test('extreme: a sixth lap on the same tyres cuts the top speed by 20%, a stop restores it', () => {
     const log = extremeRun((r) => r.me.tracker.crossings === 7, (l) => l.stops.length && l.race.pit.phase === 'none' && l.race.me.tracker.crossings >= 9, 900);
     assert.ok(log.wornTicks > 1000, 'ran on worn tyres');
     assert.ok(log.wornSpeed <= PHYS.VTOP_BOOST * EXTREME.WORN_SPEED + 2, `worn top speed ${log.wornSpeed.toFixed(0)}`);
@@ -1154,6 +1154,31 @@ console.log('Extreme mode');
     assert.ok(log.race.me.car.speed > 300, `back up to speed (${log.race.me.car.speed.toFixed(0)})`);
   });
 
+  await test('F1 Driver at Sepang: every lap between 30 and 33 seconds, never off the road, no mistakes', () => {
+    const t = new Track('sepang');
+    const race = new RaceManager(t);
+    let now = 3_000_000;
+    race.clock = () => now;
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 5, 'sepang', 'normal', 'pro');
+    const ais = [...race.entries.values()].filter((e) => e.ai);
+    let grass = 0;
+    for (let i = 0; i < 400 * 60 && !ais.every((e) => e.finished); i++) {
+      now += TICK;
+      race.update();
+      for (const e of ais) if (e.car.offTrack && !e.finished) grass++;
+    }
+    assert.ok(ais.every((e) => e.finished));
+    assert.equal(grass, 0, 'no wheel on the grass');
+    for (const e of ais) {
+      assert.equal(e.ai.mistakes, 0);
+      const ct = e.tracker.crossTimes;
+      const flying = [];
+      for (let k = 2; k < ct.length; k++) flying.push((ct[k] - ct[k - 1]) / 1000);
+      const avg = flying.reduce((a, b) => a + b, 0) / flying.length;
+      assert.ok(avg >= 30 && avg <= 33, `${e.car.name} averages ${avg.toFixed(2)} s`);
+      assert.ok(flying.every((l) => l >= 30 && l <= 33), `${e.car.name} laps ${flying.map((l) => l.toFixed(1)).join(' ')}`);
+    }
+  });
   await test('extreme: every pit lane visit is a stop, also on fresh tyres', () => {
     const log = extremeRun((r) => r.me.tracker.crossings >= 1 && r.me.tracker.crossings <= 2, (l) => l.race.me.tracker.crossings >= 4, 400);
     assert.deepEqual(log.stops, [1, 2]);

@@ -141,9 +141,16 @@ export class RaceManager extends Emitter {
       const car = new Car(g.id, sanitizeName(g.name), g.color, g.design);
       car.place(slot);
       car.tyreK = 1;
+      car.accK = 1;
+      car.latK = 1;
       const isMe = g.id === myId;
       // Computer drivers only exist in a solo race; a grid from the network cannot add any.
       const ai = !isMe && myId === 'solo' && AI_IDS.includes(g.ai) ? makeAI(g.ai, Math.random, this.laps) : null;
+      if (ai) {
+        // The best computer drivers get a stronger engine and more cornering grip.
+        car.accK = ai.cfg.acc || 1;
+        car.latK = ai.cfg.lat || 1;
+      }
       const e = {
         id: g.id,
         car,

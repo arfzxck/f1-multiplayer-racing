@@ -46,7 +46,7 @@ All five are hand-drawn approximations that follow the corner sequence and overa
 In extreme mode:
 
 - The race is 15 to 50 laps, chosen on a slider (setup screen for VS AI and Practice Laps, lobby for a room).
-- A set of tyres lasts 5 laps. Start a sixth lap on the same set and the top speed is cut by 80% until you pit. Wear ends at the chequered flag.
+- A set of tyres lasts 5 laps. Start a sixth lap on the same set and the top speed is cut by 20% (to 80%) until you pit. Wear ends at the chequered flag.
 - Every visit to the pit lane is a stop for new tyres, with the same tyre game as in hard mode, as often as you like. The stop itself is not compulsory; the speed loss is the penalty.
 - The note at the top of the screen shows which lap the tyres are on and says when to pit.
 - Computer drivers change tyres on the fifth lap of a set (some a lap earlier) and skip the stop on the final lap.
@@ -76,11 +76,11 @@ VS AI and Practice Laps can be paused (pause button, P or Esc). The clock, your 
 | Easy | Stays near the middle of the road, brakes early, well below top speed, misjudges corners fairly often |
 | Medium | Half a racing line, tidy but not on the limit, the odd mistake |
 | Hard | Most of the racing line, quick and consistent, uses the boost, three mistakes a race at most |
-| F1 Driver | Professional: the full racing line, late braking, boost out of every corner, one mistake a race at most |
+| F1 Driver | Professional: the full racing line, late braking, boost out of every corner, no mistakes, and a stronger car |
 
 Every circuit has a racing line worked out when it loads (`src/game/RacingLine.js`): the smoothest path that still fits on the asphalt, out wide on the way into a corner, across the apex and out wide again, with a speed for every point that the corner allows and that can be braked for. Each level uses a share of that line and of the car's grip and brakes.
 
-The computer drivers use the same car and controls as a player (throttle, brake, steering, boost) and go through the same physics, barriers, laps and, in hard mode, pit stop. A mistake is a corner taken too fast, so the car runs wide and loses time. In VS AI the cars pass through each other, so there is no car-to-car contact and nobody can be punted off; the barriers are still solid. The logic is in `src/game/AIDriver.js`.
+The computer drivers use the same controls as a player (throttle, brake, steering, boost) and go through the same physics, barriers, laps and pit stops. Easy, Medium and Hard drive the same car as you. The F1 Driver's car is stronger: 1.6 times the engine power and 1.7 times the cornering grip (`acc` and `lat` in `AI_LEVELS`), which is what brings its laps down to about 32 seconds at Sepang and about 25 at Suzuka; the top speed is the same as yours. A mistake is a corner taken too fast, so the car runs wide and loses time. In VS AI the cars pass through each other, so there is no car-to-car contact and nobody can be punted off; the barriers are still solid. The logic is in `src/game/AIDriver.js`.
 
 ## Camera views
 

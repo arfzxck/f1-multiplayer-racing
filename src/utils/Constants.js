@@ -42,7 +42,7 @@ export const MODE_IDS = MODES.map((m) => m.id);
 // Extreme mode: a long race on tyres that wear out.
 export const EXTREME = {
   TYRE_LAPS: 5, // laps a set of tyres lasts
-  WORN_SPEED: 0.2, // top speed left on worn-out tyres (a cut of 80%)
+  WORN_SPEED: 0.8, // top speed left on worn-out tyres (a cut of 20%)
   MIN_LAPS: 15,
   MAX_LAPS: 50,
 };

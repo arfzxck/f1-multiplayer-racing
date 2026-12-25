@@ -63,7 +63,7 @@ function solve(track) {
  * @param brake share of the braking power it counts on
  * @param top   share of top speed it reaches
  */
-function build(track, base, use, grip, brake, top) {
+function build(track, base, use, grip, brake, top, lat = 1) {
   const n = track.n;
   const off = new Float64Array(n);
   const x = new Float64Array(n);
@@ -94,7 +94,7 @@ function build(track, base, use, grip, brake, top) {
   }
   // Speed: what the curve allows, then lowered so every slow point can be braked for.
   const vTop = PHYS.VTOP * top;
-  const aLat = PHYS.LAT_ACC * grip;
+  const aLat = PHYS.LAT_ACC * grip * lat;
   const aBrake = PHYS.BRAKE * brake;
   const plan = (cap) => {
     const v = new Float64Array(n);
@@ -122,10 +122,10 @@ export function racingLine(track, cfg) {
     track._rlBase = solve(track);
     track._rlCache = new Map();
   }
-  const key = `${cfg.line}|${cfg.grip}|${cfg.brake}|${cfg.top}`;
+  const key = `${cfg.line}|${cfg.grip}|${cfg.brake}|${cfg.top}|${cfg.lat || 1}`;
   let line = track._rlCache.get(key);
   if (!line) {
-    line = build(track, track._rlBase, cfg.line, cfg.grip, cfg.brake, cfg.top);
+    line = build(track, track._rlBase, cfg.line, cfg.grip, cfg.brake, cfg.top, cfg.lat || 1);
     track._rlCache.set(key, line);
   }
   return line;

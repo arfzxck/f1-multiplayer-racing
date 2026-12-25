@@ -255,7 +255,7 @@ export function initMenu(app) {
   });
   const summary = () => {
     const track = TRACKS.find((t) => t.id === s.map) || TRACKS[0];
-    $('#solo-mode-note').textContent = s.mode === 'extreme' ? 'Extreme: 15 to 50 laps. Tyres last 5 laps: pit for new ones or lose 80% of your speed.' : s.mode === 'hard' ? 'Hard: one pit stop is compulsory, with a tyre-change game.' : 'Normal: a straight race, no pit stop.';
+    $('#solo-mode-note').textContent = s.mode === 'extreme' ? 'Extreme: 15 to 50 laps. Tyres last 5 laps: pit for new ones or lose 20% of your top speed.' : s.mode === 'hard' ? 'Hard: one pit stop is compulsory, with a tyre-change game.' : 'Normal: a straight race, no pit stop.';
     showLaps();
     $('#ai-summary').textContent = (soloVsAi ? 'You against five computer drivers on ' : 'On your own on ') + track.name + '.';
   };

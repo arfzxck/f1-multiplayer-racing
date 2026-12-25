@@ -43,7 +43,9 @@ export function stepCar(car, inp, track, dt, sensitivity = 1) {
   car.boosting = boosting;
 
   const vtop = (boosting ? P.VTOP_BOOST : P.VTOP) * (car.tyreK || 1); // worn-out tyres (extreme mode) cut the top speed
-  const engine = (boosting ? P.ACCEL_BOOST : P.ACCEL) * (grass ? P.GRASS_ENGINE : 1);
+  // accK / latK: a stronger engine and more cornering grip for the best computer drivers (1 for everyone else).
+  const latK = car.latK || 1;
+  const engine = (boosting ? P.ACCEL_BOOST : P.ACCEL) * (grass ? P.GRASS_ENGINE : 1) * (car.accK || 1);
   if (throttle > 0) vf += engine * throttle * clamp(1 - vf / vtop, 0, 1.2) * dt;
   if (vf > vtop) vf -= (vf - vtop) * 1.5 * dt;
   if (brake > 0) {
@@ -65,11 +67,11 @@ export function stepCar(car, inp, track, dt, sensitivity = 1) {
   }
 
   // Steering lock shrinks with speed so the requested lateral acceleration stays bounded.
-  const saMax = Math.min(P.MAX_STEER, Math.atan((P.WHEELBASE * P.LAT_ACC) / Math.max(vf * vf, 1)));
+  const saMax = Math.min(P.MAX_STEER, Math.atan((P.WHEELBASE * P.LAT_ACC * latK) / Math.max(vf * vf, 1)));
   let omega = (vf / P.WHEELBASE) * Math.tan(car.steer * saMax);
   if (handbrake) omega *= 1.3;
   const demand = Math.abs(vf * omega);
-  let grip = lerp(P.GRIP, P.GRIP_DRIFT, smoothstep(P.DRIFT_START, P.DRIFT_FULL, demand));
+  let grip = lerp(P.GRIP, P.GRIP_DRIFT, smoothstep(P.DRIFT_START * latK, P.DRIFT_FULL * latK, demand));
   if (handbrake) grip = P.GRIP_HANDBRAKE;
   if (grass) grip *= P.GRASS_GRIP;
 
