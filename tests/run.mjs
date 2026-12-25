@@ -1081,11 +1081,11 @@ await test('the new liveries are accepted like any other colour', () => {
 
 console.log('Extreme mode');
 {
-  await test('laps per mode: 12 to 50 in extreme, the fixed choices otherwise', () => {
-    assert.equal(fixLaps(3, 'extreme'), 12);
+  await test('laps per mode: 10 to 50 in extreme, the fixed choices otherwise', () => {
+    assert.equal(fixLaps(3, 'extreme'), 10);
     assert.equal(fixLaps(27, 'extreme'), 27);
     assert.equal(fixLaps(80, 'extreme'), 50);
-    assert.equal(fixLaps(undefined, 'extreme'), 12);
+    assert.equal(fixLaps(undefined, 'extreme'), 10);
     assert.equal(fixLaps(27, 'normal'), 10);
     assert.equal(fixLaps(1, 'hard'), 2);
     assert.equal(fixLaps(5, 'normal'), 5);
@@ -1094,7 +1094,7 @@ console.log('Extreme mode');
     race.clock = () => 1;
     race.startSolo({ name: 'S', color: 'teal', design: 'arrow' }, 3, 'suzuka', 'extreme');
     assert.equal(race.mode, 'extreme');
-    assert.equal(race.laps, 12, 'a short extreme race is lengthened');
+    assert.equal(race.laps, 10, 'a short extreme race is lengthened');
     race.abort();
     race.startSolo({ name: 'S', color: 'teal', design: 'arrow' }, 50, 'suzuka', 'extreme');
     assert.equal(race.laps, 50);
@@ -1237,7 +1237,7 @@ console.log('Extreme mode');
     });
   }
 
-  await test('extreme in a room: the host gets 12 to 50 laps, and the fixed choices back in the other modes', async () => {
+  await test('extreme in a room: the host gets 10 to 50 laps, and the fixed choices back in the other modes', async () => {
     const hubX = new Hub();
     const two = [0, 1].map((i) => makeClient(hubX, i));
     const code = await two[0].room.create({ name: 'Arif', color: 'teal', design: 'arrow', mode: 'extreme', laps: 22 });
@@ -1260,14 +1260,14 @@ console.log('Extreme mode');
     assert.equal(guest.mode, 'normal');
     host.setMode('extreme');
     await run(hubX, two, 800);
-    assert.equal(guest.laps, 12);
+    assert.equal(guest.laps, 10);
     two[1].room.setReady?.(true);
     await run(hubX, two, 500);
     assert.ok(two[0].race.hostStart(gridCandidates(host.players, host.hostId), host.laps, host.map, host.mode));
     await run(hubX, two, 800);
     for (const k of two) {
       assert.equal(k.race.mode, 'extreme');
-      assert.equal(k.race.laps, 12);
+      assert.equal(k.race.laps, 10);
     }
   });
 }

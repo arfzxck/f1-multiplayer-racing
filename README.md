@@ -41,11 +41,11 @@ All five are hand-drawn approximations that follow the corner sequence and overa
 | --- | --- |
 | Normal | A straight race. The pit lane is there but nothing happens in it. |
 | Hard | Every driver must make one pit stop. |
-| Extreme | A long race (12 to 50 laps) on tyres that last 4 laps. |
+| Extreme | A long race (10 to 50 laps) on tyres that last 4 laps. |
 
 In extreme mode:
 
-- The race is 12 to 50 laps, chosen on a slider (setup screen for VS AI and Practice Laps, lobby for a room).
+- The race is 10 to 50 laps, chosen on a slider (setup screen for VS AI and Practice Laps, lobby for a room).
 - A set of tyres lasts 4 laps. On a fifth lap on the same set the top speed is 90%, on a sixth 85%, on a seventh 80%, and so on, 5% less each lap (never below 10%) until you pit. Wear ends at the chequered flag.
 - Every visit to the pit lane is a stop for new tyres, with the same tyre game as in hard mode, as often as you like. The stop itself is not compulsory; the speed loss is the penalty.
 - The note at the top of the screen shows which lap the tyres are on and says when to pit.

@@ -125,7 +125,7 @@ export class RaceManager extends Emitter {
     // Everyone races on the circuit the host announced.
     if (TRACK_IDS.includes(msg.map) && msg.map !== this.track.id) this.track.load(msg.map);
     this.mode = MODE_IDS.includes(msg.mode) && this.track.pit ? msg.mode : 'normal';
-    // A hard race needs at least two laps (there is a stop to make), an extreme race 12 to 50.
+    // A hard race needs at least two laps (there is a stop to make), an extreme race 10 to 50.
     this.laps = fixLaps(msg.laps, this.mode);
     this.pit = { phase: 'none', request: false, stopT: 0, release: false };
     this.localStart = localStart;
