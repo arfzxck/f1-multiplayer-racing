@@ -1179,6 +1179,31 @@ console.log('Extreme mode');
       assert.ok(flying.every((l) => l >= 30 && l <= 33), `${e.car.name} laps ${flying.map((l) => l.toFixed(1)).join(' ')}`);
     }
   });
+  await test('F1 Driver at Suzuka: every lap between 25.6 and 27 seconds, never off the road, no mistakes', () => {
+    const t = new Track('suzuka');
+    const race = new RaceManager(t);
+    let now = 3_500_000;
+    race.clock = () => now;
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 5, 'suzuka', 'normal', 'pro');
+    const ais = [...race.entries.values()].filter((e) => e.ai);
+    let grass = 0;
+    for (let i = 0; i < 400 * 60 && !ais.every((e) => e.finished); i++) {
+      now += TICK;
+      race.update();
+      for (const e of ais) if (e.car.offTrack && !e.finished) grass++;
+    }
+    assert.ok(ais.every((e) => e.finished));
+    assert.equal(grass, 0, 'no wheel on the grass');
+    for (const e of ais) {
+      assert.equal(e.ai.mistakes, 0);
+      const ct = e.tracker.crossTimes;
+      const flying = [];
+      for (let k = 2; k < ct.length; k++) flying.push((ct[k] - ct[k - 1]) / 1000);
+      const avg = flying.reduce((a, b) => a + b, 0) / flying.length;
+      assert.ok(avg >= 25.6 && avg <= 27, `${e.car.name} averages ${avg.toFixed(2)} s`);
+      assert.ok(flying.every((l) => l >= 25.6 && l <= 27), `${e.car.name} laps ${flying.map((l) => l.toFixed(1)).join(' ')}`);
+    }
+  });
   await test('extreme: every pit lane visit is a stop, also on fresh tyres', () => {
     const log = extremeRun((r) => r.me.tracker.crossings >= 1 && r.me.tracker.crossings <= 2, (l) => l.race.me.tracker.crossings >= 4, 400);
     assert.deepEqual(log.stops, [1, 2]);
