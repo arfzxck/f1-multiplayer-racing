@@ -7,7 +7,7 @@
 // Suzuka, Sepang, Monaco, the Nürburgring and Qatar are hand-drawn approximations that follow the corner sequence and overall shape of the real places; they are not
 // surveyed copies and carry no official branding.
 
-const NAMES = ['ARIF', 'BECKY BEK GONZALEZ', 'MADNO', 'ZANCOOL', 'YEOP US', 'FAIRUZ HOSNI'];
+const NAMES = ['EMIRATES', 'VISIT RWANDA', 'TEAMVIEWER', 'ROLEX', 'TAG HEUER', 'RICHARD MILLE'];
 
 export const TRACKS = [
   {
