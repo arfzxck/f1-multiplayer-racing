@@ -35,19 +35,23 @@ export function livery(id) {
 export const MODES = [
   { id: 'normal', name: 'Normal', blurb: 'Straight race, no pit stop' },
   { id: 'hard', name: 'Hard', blurb: 'One pit stop is compulsory' },
-  { id: 'extreme', name: 'Extreme', blurb: 'Long race: tyres last 5 laps, pit for new ones' },
+  { id: 'extreme', name: 'Extreme', blurb: 'Long race: tyres last 4 laps, pit for new ones' },
 ];
 export const MODE_IDS = MODES.map((m) => m.id);
 
 // Extreme mode: a long race on tyres that wear out.
 export const EXTREME = {
-  TYRE_LAPS: 5, // laps a set of tyres lasts
-  WORN_SPEED: 0.8, // top speed left on worn-out tyres (a cut of 20%)
+  TYRE_LAPS: 4, // laps a set of tyres lasts
+  WORN_STEP: 0.1, // top speed lost on each lap after that: 90% on the fifth lap, 80% on the sixth, ...
+  WORN_MIN: 0.1, // the car always keeps this much
   MIN_LAPS: 15,
   MAX_LAPS: 50,
 };
 
 /** The number of laps a race of this mode may have, as close to `laps` as the rules allow. */
+/** Share of the top speed left on tyres that have completed `age` laps. */
+export const tyreSpeed = (age) => Math.max(EXTREME.WORN_MIN, Math.min(1, 1 - EXTREME.WORN_STEP * (age - EXTREME.TYRE_LAPS + 1)));
+
 export function fixLaps(laps, mode) {
   if (mode === 'extreme') return Number.isInteger(laps) ? Math.min(EXTREME.MAX_LAPS, Math.max(EXTREME.MIN_LAPS, laps)) : EXTREME.MIN_LAPS;
   if (!LAP_OPTIONS.includes(laps)) return laps > LAP_OPTIONS[LAP_OPTIONS.length - 1] ? LAP_OPTIONS[LAP_OPTIONS.length - 1] : DEFAULT_LAPS;

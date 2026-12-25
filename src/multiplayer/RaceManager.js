@@ -1,4 +1,4 @@
-import { COLOR_IDS, DESIGN_IDS, EXTREME, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, RACE, fixLaps } from '../utils/Constants.js';
+import { COLOR_IDS, DESIGN_IDS, EXTREME, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, RACE, fixLaps, tyreSpeed } from '../utils/Constants.js';
 import { Emitter, clamp, now, randomId, sanitizeName, shuffle, wrapAngle } from '../utils/Helpers.js';
 import { Car } from '../game/Car.js';
 import { stepCar } from '../game/Physics.js';
@@ -404,20 +404,20 @@ export class RaceManager extends Emitter {
     return Math.max(0, e.tracker.crossings - e.tyreFit);
   }
 
-  /** Extreme mode: a set that has done its laps is worn out and the car loses most of its speed. */
+  /** Extreme mode: a set that has done its laps is worn out; the car loses more top speed with every further lap. */
   _wear(e) {
     const racing = !e.finished && e.tracker.crossings <= this.laps; // the flag ends it
-    e.car.tyreK = this.mode === 'extreme' && racing && this.tyreAge(e) >= EXTREME.TYRE_LAPS ? EXTREME.WORN_SPEED : 1;
+    e.car.tyreK = this.mode === 'extreme' && racing ? tyreSpeed(this.tyreAge(e)) : 1;
   }
 
-  /** My tyres in an extreme race: { lap, of, last, worn }, or null in the other modes. */
+  /** My tyres in an extreme race: { lap, of, last, worn, speed (% of top speed left) }, or null in the other modes. */
   get tyres() {
     const me = this.me;
     if (this.mode !== 'extreme' || !me) return null;
     const age = this.tyreAge(me);
     // On the final lap of the race there is nothing left to save the tyres for.
     const last = age === EXTREME.TYRE_LAPS - 1 && me.tracker.crossings < this.laps;
-    return { lap: age + 1, of: EXTREME.TYRE_LAPS, last, worn: age >= EXTREME.TYRE_LAPS && me.car.tyreK < 1 };
+    return { lap: age + 1, of: EXTREME.TYRE_LAPS, last, worn: me.car.tyreK < 1, speed: Math.round(me.car.tyreK * 100) };
   }
 
   // --- pit stops (hard and extreme mode) ----------------------------------

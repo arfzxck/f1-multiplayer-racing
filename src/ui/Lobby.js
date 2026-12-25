@@ -78,7 +78,7 @@ export function initLobby(app) {
     }
     $('#laps-note').textContent = r.isHost ? '' : '(set by host)';
     $('#map-note').textContent = r.isHost ? '' : '(set by host)';
-    $('#mode-note').textContent = r.mode === 'hard' ? '(one pit stop each)' : r.mode === 'extreme' ? '(tyres last 5 laps)' : r.isHost ? '' : '(set by host)';
+    $('#mode-note').textContent = r.mode === 'hard' ? '(one pit stop each)' : r.mode === 'extreme' ? '(tyres last 4 laps)' : r.isHost ? '' : '(set by host)';
     renderMap();
     renderMode();
   };

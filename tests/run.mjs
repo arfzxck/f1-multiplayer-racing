@@ -8,7 +8,7 @@ import { TRACKS, rectPoint, inRect } from '../src/game/Tracks.js';
 import { Car } from '../src/game/Car.js';
 import { stepCar } from '../src/game/Physics.js';
 import { LapTracker } from '../src/game/LapManager.js';
-import { PIT, EXTREME, fixLaps } from '../src/utils/Constants.js';
+import { PIT, EXTREME, fixLaps, tyreSpeed } from '../src/utils/Constants.js';
 import { RoomManager } from '../src/multiplayer/RoomManager.js';
 import { RaceManager } from '../src/multiplayer/RaceManager.js';
 import { gridCandidates, notReady, raceInProgress, isValidCode } from '../src/multiplayer/PlayerManager.js';
@@ -1109,7 +1109,7 @@ console.log('Extreme mode');
     const race = new RaceManager(t);
     let now = 7_000_000;
     race.clock = () => now;
-    const log = { race, stops: [], wornSpeed: 0, wornTicks: 0, freshTop: 0, finished: null, notes: new Set() };
+    const log = { race, stops: [], wornTicks: 0, freshTop: 0, finished: null, k: {}, top: {}, ticks: {} };
     race.on('pit', (st) => {
       if (st.phase === 'stopped') {
         log.stops.push(race.me.tracker.crossings);
@@ -1127,28 +1127,35 @@ console.log('Extreme mode');
       const ty = race.tyres;
       if (ty.worn && !t.onPitLane(car.near)) {
         log.wornTicks++;
-        if (log.wornTicks > 600) log.wornSpeed = Math.max(log.wornSpeed, car.speed); // once it has slowed down
+        // Per lap on the worn set: the share of top speed, and the speed reached once it has settled.
+        const age = race.tyreAge(race.me);
+        log.k[age] = car.tyreK;
+        log.ticks[age] = (log.ticks[age] || 0) + 1;
+        if (log.ticks[age] > 600) log.top[age] = Math.max(log.top[age] || 0, car.speed);
       } else if (!ty.worn) log.freshTop = Math.max(log.freshTop, car.speed);
     }
     return log;
   };
 
-  await test('extreme: changing tyres every five laps, the car is never slowed and finishes 15 laps on two stops', () => {
+  await test('extreme: changing tyres every four laps, the car is never slowed and finishes 15 laps on three stops', () => {
     const log = extremeRun((r) => r.tyres.last, (l) => l.finished, 1200);
     assert.ok(log.finished, 'finished');
-    assert.deepEqual(log.stops, [5, 10], 'stops on laps 5 and 10');
-    assert.equal(log.race.me.pits, 2);
+    assert.deepEqual(log.stops, [4, 8, 12], 'stops on laps 4, 8 and 12');
+    assert.equal(log.race.me.pits, 3);
     assert.equal(log.wornTicks, 0, 'never on worn tyres');
-    assert.equal(log.race.tyreAge(log.race.me), 5, 'the last set did laps 11 to 15');
-    assert.equal(log.race.me.car.tyreK, 1, 'and is not counted as worn at the flag');
+    assert.equal(log.race.me.car.tyreK, 1);
   });
 
-  await test('extreme: a sixth lap on the same tyres cuts the top speed by 20%, a stop restores it', () => {
+  await test('extreme: 90% of top speed on the fifth lap of a set, 80% on the sixth, 70% on the seventh; a stop restores it', () => {
+    assert.deepEqual([0, 3, 4, 5, 6, 12, 13, 40].map((a) => Math.round(tyreSpeed(a) * 100)), [100, 100, 90, 80, 70, 10, 10, 10]);
     const log = extremeRun((r) => r.me.tracker.crossings === 7, (l) => l.stops.length && l.race.pit.phase === 'none' && l.race.me.tracker.crossings >= 9, 900);
-    assert.ok(log.wornTicks > 1000, 'ran on worn tyres');
-    assert.ok(log.wornSpeed <= PHYS.VTOP_BOOST * EXTREME.WORN_SPEED + 2, `worn top speed ${log.wornSpeed.toFixed(0)}`);
-    assert.ok(log.wornSpeed > PHYS.VTOP * EXTREME.WORN_SPEED - 15, 'but it still drives');
     assert.deepEqual(log.stops, [7]);
+    assert.deepEqual(Object.entries(log.k).map(([a, k]) => a + ':' + Math.round(k * 100)), ['4:90', '5:80', '6:70'], 'laps 5, 6 and 7 on the set');
+    for (const [age, share] of [[4, 0.9], [5, 0.8], [6, 0.7]]) {
+      assert.ok(log.top[age] <= PHYS.VTOP_BOOST * share + 2, `lap ${age + 1}: top speed ${log.top[age].toFixed(0)}`);
+      assert.ok(log.top[age] > PHYS.VTOP * share - 30, `lap ${age + 1}: still reaches ${log.top[age].toFixed(0)}`);
+    }
+    assert.ok(log.top[4] > log.top[5] && log.top[5] > log.top[6], 'slower every lap');
     assert.equal(log.race.me.car.tyreK, 1, 'full speed again');
     assert.equal(log.race.tyres.worn, false);
     assert.ok(log.race.me.car.speed > 300, `back up to speed (${log.race.me.car.speed.toFixed(0)})`);
@@ -1225,7 +1232,7 @@ console.log('Extreme mode');
       }
       assert.ok(ais.every((e) => e.finished), 'all five finished: ' + ais.map((e) => e.tracker.crossings).join(','));
       assert.equal(worn, 0, 'none ran on worn tyres');
-      for (const e of ais) assert.ok(e.pits >= 2 && e.pits <= 3, `${e.car.name} made ${e.pits} stops`);
+      for (const e of ais) assert.ok(e.pits >= 3 && e.pits <= 5, `${e.car.name} made ${e.pits} stops`);
       assert.ok(ais.every((e) => !e.ai.resets), 'nobody got stuck');
     });
   }

@@ -166,7 +166,7 @@ const renderPit = () => {
     let text = `Tyres: lap ${tyres.lap} of ${tyres.of}`;
     if (st.phase === 'stopped') text = '';
     else if (st.phase === 'in') text = 'Pit lane: stop in the yellow box';
-    else if (tyres.worn) text = 'Tyres worn out: top speed cut by 20%. Pit now';
+    else if (tyres.worn) text = `Tyres worn out: top speed ${tyres.speed}%. Pit now`;
     else if (tyres.last) text = `Tyres: lap ${tyres.lap} of ${tyres.of}. Pit this lap`;
     pitNote.textContent = text;
     pitNote.classList.toggle('done', tyres.lap === 1 && st.phase !== 'in');
