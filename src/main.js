@@ -2,7 +2,7 @@ import './styles/main.css';
 import './styles/menu.css';
 import './styles/lobby.css';
 import './styles/game.css';
-import { initViewport } from './utils/Viewport.js';
+import { canFullscreen, enterFullscreen, guardTouch, initViewport, isStandalone, toggleFullscreen } from './utils/Viewport.js';
 
 import { MIN_PLAYERS } from './utils/Constants.js';
 import { formatTime } from './utils/Helpers.js';
@@ -43,6 +43,19 @@ app.race = new RaceManager(app.track);
 app.engine = new GameEngine($('#game'), app);
 document.body.classList.toggle('touch-ui', app.touch);
 initViewport();
+if (app.touch) {
+  guardTouch();
+  if (canFullscreen() && !isStandalone()) {
+    // Phones go full screen at the first tap (a browser only allows it from a tap).
+    window.addEventListener('pointerup', (e) => e.pointerType !== 'mouse' && enterFullscreen(), { once: true });
+    $('#hud-full').classList.remove('hidden');
+    $('#hud-full').addEventListener('click', toggleFullscreen);
+  } else if (!isStandalone() && !localStorage.getItem('f1mr.fsHint')) {
+    // iPhone Safari cannot hide its bars for a web page; the home-screen icon can.
+    localStorage.setItem('f1mr.fsHint', '1');
+    setTimeout(() => toast('Full screen on iPhone: tap Share, then Add to Home Screen, and open the game from that icon.'), 1500);
+  }
+}
 app.input.bindTouch($('#touch'));
 
 let playerId = loadPlayerId(newPlayerId);
@@ -429,7 +442,16 @@ const pauseRace = () => {
     ],
   });
 };
-$('#hud-pause').addEventListener('click', pauseRace);
+// A browser sends no click for a tap made while another finger holds the gas,
+// so the pause button also listens for the finger lifting.
+let pauseTap = 0;
+const pauseOnce = () => {
+  if (performance.now() - pauseTap < 400) return;
+  pauseTap = performance.now();
+  pauseRace();
+};
+$('#hud-pause').addEventListener('click', pauseOnce);
+$('#hud-pause').addEventListener('pointerup', (e) => e.pointerType === 'touch' && pauseOnce());
 race.on('resumeCount', (c) => {
   hud.count(c);
   app.audio.play('light');

@@ -30,6 +30,10 @@ body.rot {
   --safe-l: env(safe-area-inset-top, 0px); --safe-r: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-right, 0px); --safe-b: env(safe-area-inset-left, 0px);
 }
+/* No text selection, copy menu or zoom from long or repeated presses. */
+html, body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+input, textarea { -webkit-user-select: text; user-select: text; }
+body.racing, body.racing * { touch-action: none; }
 button, input { font: inherit; color: inherit; }
 .hidden { display: none !important; }
 #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }

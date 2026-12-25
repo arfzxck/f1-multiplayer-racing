@@ -6,6 +6,12 @@
     <meta name="theme-color" content="#0b0c0f" />
     <meta name="description" content="Top-down online racing for up to 6 players. Create a room, share the code, race your friends." />
     <title>F1 Multiplayer Racing</title>
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="F1 Racing" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -229,7 +235,7 @@
               <h3>Driving tips</h3>
               <p>Brake before the corner, not in it. Grass is slow and the barriers cost speed. Boost drains while held and needs a moment to recharge, so save it for the straights. Press C to switch between the chase and cockpit cameras. Laps only count if you drive the whole circuit in the right direction.</p>
               <h3>On a phone or tablet</h3>
-              <p>Steer with the round arrows on the left, with the boost button above them. The gas and brake pedals are on the right. The game is always shown in landscape: hold the phone sideways.</p>
+              <p>Steer with the round arrows on the left, with the boost button above them. The gas and brake pedals are on the right. The game is always shown in landscape: hold the phone sideways. On Android the game goes full screen at your first tap. On iPhone, Safari cannot hide its bars: tap Share, then Add to Home Screen, and open the game from that icon to play full screen.</p>
             </div>
           </div>
         </div>
@@ -290,6 +296,7 @@
       <div class="hud-tools">
         <button id="hud-mute" title="Mute">&#128266;</button>
         <button id="hud-cam" title="Change camera (C)">&#127909;</button>
+        <button id="hud-full" class="hidden" title="Full screen">&#9974;</button>
         <button id="hud-pause" class="hidden" title="Pause (P)">&#10074;&#10074;</button>
         <button id="hud-quit" title="Leave race">&#10005;</button>
         <span id="hud-status"></span>
