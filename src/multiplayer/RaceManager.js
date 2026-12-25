@@ -1,4 +1,4 @@
-import { COLOR_IDS, DESIGN_IDS, LAP_OPTIONS, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, RACE } from '../utils/Constants.js';
+import { COLOR_IDS, DESIGN_IDS, EXTREME, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, RACE, fixLaps } from '../utils/Constants.js';
 import { Emitter, clamp, now, randomId, sanitizeName, shuffle, wrapAngle } from '../utils/Helpers.js';
 import { Car } from '../game/Car.js';
 import { stepCar } from '../game/Physics.js';
@@ -122,12 +122,11 @@ export class RaceManager extends Emitter {
 
   _begin(msg, localStart, myId) {
     this.raceId = msg.r;
-    this.laps = LAP_OPTIONS.includes(msg.laps) ? msg.laps : 3;
     // Everyone races on the circuit the host announced.
     if (TRACK_IDS.includes(msg.map) && msg.map !== this.track.id) this.track.load(msg.map);
     this.mode = MODE_IDS.includes(msg.mode) && this.track.pit ? msg.mode : 'normal';
-    // The stop has to be made before the final lap, so a hard race needs at least two laps.
-    if (this.mode === 'hard' && this.laps < 2) this.laps = 2;
+    // A hard race needs at least two laps (there is a stop to make), an extreme race 15 to 50.
+    this.laps = fixLaps(msg.laps, this.mode);
     this.pit = { phase: 'none', request: false, stopT: 0, release: false };
     this.localStart = localStart;
     this.phase = 'countdown';
@@ -141,6 +140,7 @@ export class RaceManager extends Emitter {
       const slot = this.track.gridSlot(slotIndex);
       const car = new Car(g.id, sanitizeName(g.name), g.color, g.design);
       car.place(slot);
+      car.tyreK = 1;
       const isMe = g.id === myId;
       // Computer drivers only exist in a solo race; a grid from the network cannot add any.
       const ai = !isMe && myId === 'solo' && AI_IDS.includes(g.ai) ? makeAI(g.ai, Math.random, this.laps) : null;
@@ -167,6 +167,7 @@ export class RaceManager extends Emitter {
         dnf: false,
         rejected: 0,
         pits: 0, // my own completed stops
+        tyreFit: 1, // extreme mode: the line crossing that started the first lap on this set of tyres
         pitMs: 0, // how long we have watched this car stand in the pits
       };
       e.tracker.reset(slot.s);
@@ -327,6 +328,7 @@ export class RaceManager extends Emitter {
     if (impact > 40) this.emit('impact', impact);
 
     const crossTime = me.tracker.update(car.near.s, simT);
+    this._wear(me);
     if (crossTime !== null && !me.finished) {
       const n = me.tracker.crossings;
       // In hard mode the flag only counts once the pit stop has been made.
@@ -343,7 +345,7 @@ export class RaceManager extends Emitter {
   _stepAI(e, simT) {
     const car = e.car;
     const st = e.pit;
-    let inp = aiInput(e, this.track, this._field || (this._field = [...this.entries.values()]), { mode: this.mode, dt: PHYS.FIXED_DT, ghosts: true });
+    let inp = aiInput(e, this.track, this._field || (this._field = [...this.entries.values()]), { mode: this.mode, laps: this.laps, dt: PHYS.FIXED_DT, ghosts: true });
     // After the flag it keeps steering round the track but slows right down.
     if (e.finished) inp = { throttle: car.vf < 110 ? 0.4 : 0, brake: car.vf > 150 ? 0.5 : 0, steer: inp.steer, handbrake: false, boost: false };
     const auto = this._pitControl(e, simT, inp, st);
@@ -377,6 +379,7 @@ export class RaceManager extends Emitter {
       this.track.nearest(car.x, car.y, car.hint, car.near);
     }
     const crossTime = e.tracker.update(car.near.s, simT);
+    this._wear(e);
     if (crossTime !== null && e.tracker.crossings >= this.laps + 1 && (this.mode !== 'hard' || e.pits > 0)) this._finish(e, crossTime);
   }
 
@@ -387,7 +390,30 @@ export class RaceManager extends Emitter {
     car.pitch = Math.atan(sf.slope * (Math.cos(car.angle) * near.tx + Math.sin(car.angle) * near.ty));
   }
 
-  // --- pit stops (hard mode) ----------------------------------------------
+  // --- tyres (extreme mode) -----------------------------------------------
+
+  /** Laps completed on the current set of tyres. */
+  tyreAge(e) {
+    return Math.max(0, e.tracker.crossings - e.tyreFit);
+  }
+
+  /** Extreme mode: a set that has done its laps is worn out and the car loses most of its speed. */
+  _wear(e) {
+    const racing = !e.finished && e.tracker.crossings <= this.laps; // the flag ends it
+    e.car.tyreK = this.mode === 'extreme' && racing && this.tyreAge(e) >= EXTREME.TYRE_LAPS ? EXTREME.WORN_SPEED : 1;
+  }
+
+  /** My tyres in an extreme race: { lap, of, last, worn }, or null in the other modes. */
+  get tyres() {
+    const me = this.me;
+    if (this.mode !== 'extreme' || !me) return null;
+    const age = this.tyreAge(me);
+    // On the final lap of the race there is nothing left to save the tyres for.
+    const last = age === EXTREME.TYRE_LAPS - 1 && me.tracker.crossings < this.laps;
+    return { lap: age + 1, of: EXTREME.TYRE_LAPS, last, worn: age >= EXTREME.TYRE_LAPS && me.car.tyreK < 1 };
+  }
+
+  // --- pit stops (hard and extreme mode) ----------------------------------
 
   /** True while I still owe the stop: one stop per race, on any lap before the finish. */
   get canPit() {
@@ -414,7 +440,8 @@ export class RaceManager extends Emitter {
   _pitControl(me, simT, inp, st = this.pit) {
     const tr = this.track;
     const p = tr.pit;
-    if (this.mode !== 'hard' || !p) return null;
+    const extreme = this.mode === 'extreme';
+    if ((this.mode !== 'hard' && !extreme) || !p) return null;
     const set = (phase) => {
       if (st.phase === phase) return;
       st.phase = phase;
@@ -431,16 +458,25 @@ export class RaceManager extends Emitter {
       if (!(st.release && simT - st.stopT >= PIT.MIN_STOP_MS)) return HOLD;
       st.release = false;
       me.pits++;
+      st.served = true;
+      if (extreme) {
+        // New tyres. The box is before the line, so their first lap starts at the next crossing.
+        me.tyreFit = me.tracker.crossings + (tr.lineDs(car.near.s) < 0 ? 1 : 0);
+        this._wear(me);
+      }
       set('out');
     }
     if (!tr.onPitLane(car.near)) {
+      st.served = false;
       set('none');
       return null;
     }
     const ds = tr.lineDs(car.near.s);
     const toBox = p.boxDs - ds;
-    const stopping = me.pits === 0 && toBox > -PIT.OVERRUN;
-    set(stopping ? 'in' : me.pits > 0 ? 'out' : 'none');
+    // Hard: one stop a race. Extreme: every visit to the pit road is a stop for new tyres.
+    const owes = extreme ? !st.served : me.pits === 0;
+    const stopping = owes && toBox > -PIT.OVERRUN;
+    set(stopping ? 'in' : !owes ? 'out' : 'none');
     let cap = ds < p.fastDs ? PIT.SPEED : Infinity;
     if (stopping) {
       if (toBox <= 0.5) {

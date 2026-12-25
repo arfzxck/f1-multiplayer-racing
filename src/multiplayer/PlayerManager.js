@@ -1,6 +1,6 @@
 import { MODE_IDS } from '../utils/Constants.js';
 import { TRACK_IDS } from '../game/Tracks.js';
-import { COLORS, COLOR_IDS, DESIGN_IDS, LAP_OPTIONS, MAX_PLAYERS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from '../utils/Constants.js';
+import { COLORS, COLOR_IDS, DESIGN_IDS, MAX_PLAYERS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, validLaps } from '../utils/Constants.js';
 import { isNum, sanitizeName } from '../utils/Helpers.js';
 
 const STATUSES = ['lobby', 'racing', 'results'];
@@ -18,7 +18,7 @@ export function sanitizePlayer(id, meta) {
     ready: meta.ready === true,
     joinedAt: meta.joinedAt,
     status: STATUSES.includes(meta.status) ? meta.status : 'lobby',
-    laps: LAP_OPTIONS.includes(meta.laps) ? meta.laps : null,
+    laps: validLaps(meta.laps) ? meta.laps : null,
     map: TRACK_IDS.includes(meta.map) ? meta.map : null,
     mode: MODE_IDS.includes(meta.mode) ? meta.mode : null,
   };

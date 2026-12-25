@@ -4,7 +4,7 @@
 // An AI car is driven through exactly the same controls as a player (throttle, brake,
 // steering, boost) and runs through the same physics, barriers and pit rules. The
 // levels differ in how close to the limit the driver goes and how often it gets it wrong.
-import { PHYS, TRACK } from '../utils/Constants.js';
+import { EXTREME, PHYS, TRACK } from '../utils/Constants.js';
 import { clamp, wrapAngle } from '../utils/Helpers.js';
 import { racingLine } from './RacingLine.js';
 
@@ -48,6 +48,7 @@ export function makeAI(levelId, rnd = Math.random, laps = 3) {
     off: 0, // sideways position it is aiming for, smoothed
     pitLap: 1 + Math.floor(rnd() * laps), // lap on which it makes its stop (hard mode)
     pitRun: false,
+    early: rnd() < 0.4 ? 1 : 0, // extreme mode: changes tyres a lap before they are finished
     slowT: 0,
   };
 }
@@ -107,11 +108,18 @@ export function aiInput(e, track, others, ctx) {
   // --- pit stop (hard mode): steer along the pit road, the game does the speed limit and the halt ---
   const pit = track.pit;
   let pitSteer = false;
-  if (ctx.mode === 'hard' && pit) {
+  if ((ctx.mode === 'hard' || ctx.mode === 'extreme') && pit) {
     const ds = track.lineDs(near.s);
-    const due = e.pits === 0 && !e.finished && e.tracker.crossings >= ai.pitLap;
+    const lap = e.tracker.crossings;
+    // Hard: one stop on its chosen lap. Extreme: new tyres on the last lap of each set
+    // (some come in a lap early), but not on the final lap of the race.
+    const due = e.finished
+      ? false
+      : ctx.mode === 'hard'
+        ? e.pits === 0 && lap >= ai.pitLap
+        : lap < ctx.laps && (lap - e.tyreFit >= EXTREME.TYRE_LAPS - 1 || (ai.early === 1 && lap - e.tyreFit >= EXTREME.TYRE_LAPS - 2 && ctx.laps - lap >= 2));
     if (!ai.pitRun && due && ds > -pit.before - 320 && ds < -pit.before - 120) ai.pitRun = true;
-    if (ai.pitRun && ((ds > pit.after - 20 && ds < pit.after + 400) || (e.pits === 0 && ds > pit.boxDs + 160 && ds < pit.after && !track.onPitLane(near)))) ai.pitRun = false;
+    if (ai.pitRun && ((ds > pit.after - 20 && ds < pit.after + 400) || (due && ds > pit.boxDs + 160 && ds < pit.after && !track.onPitLane(near)))) ai.pitRun = false;
     if (ai.pitRun) {
       pitSteer = true;
       if (ds < -pit.before + 150) target = Math.min(target, Math.sqrt(240 * 240 + 2 * 700 * Math.max(0, -pit.before - ds)));

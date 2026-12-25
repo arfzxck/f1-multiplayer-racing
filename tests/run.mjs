@@ -8,7 +8,7 @@ import { TRACKS, rectPoint, inRect } from '../src/game/Tracks.js';
 import { Car } from '../src/game/Car.js';
 import { stepCar } from '../src/game/Physics.js';
 import { LapTracker } from '../src/game/LapManager.js';
-import { PIT } from '../src/utils/Constants.js';
+import { PIT, EXTREME, fixLaps } from '../src/utils/Constants.js';
 import { RoomManager } from '../src/multiplayer/RoomManager.js';
 import { RaceManager } from '../src/multiplayer/RaceManager.js';
 import { gridCandidates, notReady, raceInProgress, isValidCode } from '../src/multiplayer/PlayerManager.js';
@@ -1075,6 +1075,142 @@ await test('the new liveries are accepted like any other colour', () => {
       const row = k.results.find((r) => r.id === cheater.room.id);
       assert.equal(row.finished, false, 'finish without a stop rejected');
       assert.equal(row.pos, 3);
+    }
+  });
+}
+
+console.log('Extreme mode');
+{
+  await test('laps per mode: 15 to 50 in extreme, the fixed choices otherwise', () => {
+    assert.equal(fixLaps(3, 'extreme'), 15);
+    assert.equal(fixLaps(27, 'extreme'), 27);
+    assert.equal(fixLaps(80, 'extreme'), 50);
+    assert.equal(fixLaps(undefined, 'extreme'), 15);
+    assert.equal(fixLaps(27, 'normal'), 10);
+    assert.equal(fixLaps(1, 'hard'), 2);
+    assert.equal(fixLaps(5, 'normal'), 5);
+    const t = new Track('suzuka');
+    const race = new RaceManager(t);
+    race.clock = () => 1;
+    race.startSolo({ name: 'S', color: 'teal', design: 'arrow' }, 3, 'suzuka', 'extreme');
+    assert.equal(race.mode, 'extreme');
+    assert.equal(race.laps, 15, 'a short extreme race is lengthened');
+    race.abort();
+    race.startSolo({ name: 'S', color: 'teal', design: 'arrow' }, 50, 'suzuka', 'extreme');
+    assert.equal(race.laps, 50);
+    race.abort();
+    race.startSolo({ name: 'S', color: 'teal', design: 'arrow' }, 50, 'suzuka', 'normal');
+    assert.equal(race.laps, 10, 'the other modes keep their own choices');
+  });
+
+  // One car with the test driver; `wants(race)` says when to come in.
+  const extremeRun = (wants, until, maxSeconds) => {
+    const t = new Track('suzuka');
+    const race = new RaceManager(t);
+    let now = 7_000_000;
+    race.clock = () => now;
+    const log = { race, stops: [], wornSpeed: 0, wornTicks: 0, freshTop: 0, finished: null, notes: new Set() };
+    race.on('pit', (st) => {
+      if (st.phase === 'stopped') {
+        log.stops.push(race.me.tracker.crossings);
+        race.pitDone();
+      }
+    });
+    race.on('finish', (f) => (log.finished = f));
+    race.startSolo({ name: 'S', color: 'teal', design: 'arrow' }, 15, 'suzuka', 'extreme');
+    const drive = makePitBot(race, t, wants);
+    for (let i = 0; i < maxSeconds * 60 && !until(log); i++) {
+      now += TICK;
+      race.input = drive();
+      race.update();
+      const car = race.me.car;
+      const ty = race.tyres;
+      if (ty.worn && !t.onPitLane(car.near)) {
+        log.wornTicks++;
+        if (log.wornTicks > 600) log.wornSpeed = Math.max(log.wornSpeed, car.speed); // once it has slowed down
+      } else if (!ty.worn) log.freshTop = Math.max(log.freshTop, car.speed);
+    }
+    return log;
+  };
+
+  await test('extreme: changing tyres every five laps, the car is never slowed and finishes 15 laps on two stops', () => {
+    const log = extremeRun((r) => r.tyres.last, (l) => l.finished, 1200);
+    assert.ok(log.finished, 'finished');
+    assert.deepEqual(log.stops, [5, 10], 'stops on laps 5 and 10');
+    assert.equal(log.race.me.pits, 2);
+    assert.equal(log.wornTicks, 0, 'never on worn tyres');
+    assert.equal(log.race.tyreAge(log.race.me), 5, 'the last set did laps 11 to 15');
+    assert.equal(log.race.me.car.tyreK, 1, 'and is not counted as worn at the flag');
+  });
+
+  await test('extreme: a sixth lap on the same tyres cuts the top speed by 80%, a stop restores it', () => {
+    const log = extremeRun((r) => r.me.tracker.crossings === 7, (l) => l.stops.length && l.race.pit.phase === 'none' && l.race.me.tracker.crossings >= 9, 900);
+    assert.ok(log.wornTicks > 1000, 'ran on worn tyres');
+    assert.ok(log.wornSpeed <= PHYS.VTOP_BOOST * EXTREME.WORN_SPEED + 2, `worn top speed ${log.wornSpeed.toFixed(0)}`);
+    assert.ok(log.wornSpeed > PHYS.VTOP * EXTREME.WORN_SPEED - 15, 'but it still drives');
+    assert.deepEqual(log.stops, [7]);
+    assert.equal(log.race.me.car.tyreK, 1, 'full speed again');
+    assert.equal(log.race.tyres.worn, false);
+    assert.ok(log.race.me.car.speed > 300, `back up to speed (${log.race.me.car.speed.toFixed(0)})`);
+  });
+
+  await test('extreme: every pit lane visit is a stop, also on fresh tyres', () => {
+    const log = extremeRun((r) => r.me.tracker.crossings >= 1 && r.me.tracker.crossings <= 2, (l) => l.race.me.tracker.crossings >= 4, 400);
+    assert.deepEqual(log.stops, [1, 2]);
+  });
+
+  for (const level of ['easy', 'pro']) {
+    await test(`extreme VS AI (${level}): the computer drivers change tyres in time and finish 15 laps`, () => {
+      const t = new Track('suzuka');
+      const race = new RaceManager(t);
+      let now = 9_000_000;
+      race.clock = () => now;
+      race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 15, 'suzuka', 'extreme', level);
+      const ais = [...race.entries.values()].filter((e) => e.ai);
+      let worn = 0;
+      for (let i = 0; i < 1500 * 60 && !ais.every((e) => e.finished); i++) {
+        now += TICK;
+        race.update();
+        if (i % 30 === 0) for (const e of ais) if (e.car.tyreK < 1) worn++;
+      }
+      assert.ok(ais.every((e) => e.finished), 'all five finished: ' + ais.map((e) => e.tracker.crossings).join(','));
+      assert.equal(worn, 0, 'none ran on worn tyres');
+      for (const e of ais) assert.ok(e.pits >= 2 && e.pits <= 3, `${e.car.name} made ${e.pits} stops`);
+      assert.ok(ais.every((e) => !e.ai.resets), 'nobody got stuck');
+    });
+  }
+
+  await test('extreme in a room: the host gets 15 to 50 laps, and the fixed choices back in the other modes', async () => {
+    const hubX = new Hub();
+    const two = [0, 1].map((i) => makeClient(hubX, i));
+    const code = await two[0].room.create({ name: 'Arif', color: 'teal', design: 'arrow', mode: 'extreme', laps: 22 });
+    await run(hubX, two, 300);
+    await two[1].room.join(code, { name: 'Amir', color: 'williams', design: 'viper' });
+    await run(hubX, two, 1500);
+    const [host, guest] = two.map((k) => k.room);
+    assert.equal(host.mode, 'extreme');
+    assert.equal(host.laps, 22);
+    assert.equal(guest.laps, 22, 'the guest sees the host laps');
+    host.setLaps(3);
+    assert.equal(host.laps, 22, 'too few laps refused');
+    host.setLaps(50);
+    await run(hubX, two, 800);
+    assert.equal(guest.laps, 50);
+    host.setMode('normal');
+    await run(hubX, two, 800);
+    assert.equal(host.laps, 10);
+    assert.equal(guest.laps, 10);
+    assert.equal(guest.mode, 'normal');
+    host.setMode('extreme');
+    await run(hubX, two, 800);
+    assert.equal(guest.laps, 15);
+    two[1].room.setReady?.(true);
+    await run(hubX, two, 500);
+    assert.ok(two[0].race.hostStart(gridCandidates(host.players, host.hostId), host.laps, host.map, host.mode));
+    await run(hubX, two, 800);
+    for (const k of two) {
+      assert.equal(k.race.mode, 'extreme');
+      assert.equal(k.race.laps, 15);
     }
   });
 }

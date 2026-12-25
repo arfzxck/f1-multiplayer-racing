@@ -32,9 +32,9 @@ export function makePitBot(race, track, wants = () => true, skill = 1) {
     const car = race.me.car;
     const inp = botInput(car, track, skill);
     const p = track.pit;
-    if (!p || race.mode !== 'hard') return inp;
+    if (!p || (race.mode !== 'hard' && race.mode !== 'extreme')) return inp;
     const ds = track.lineDs(car.near.s);
-    if (!run && race.canPit && wants(race) && ds > -p.before - 300 && ds < -p.before - 100) run = true;
+    if (!run && (race.mode === 'extreme' || race.canPit) && wants(race) && ds > -p.before - 300 && ds < -p.before - 100) run = true;
     if (run && ds > p.after - 20 && ds < p.after + 400) run = false;
     if (!run) return inp;
     const look = 50 + car.speed * 0.22;

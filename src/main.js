@@ -156,8 +156,23 @@ app.pitGame = pitGame;
 const pitNote = $('#pit-note');
 const renderPit = () => {
   const r = app.race;
-  const hard = r.mode === 'hard' && r.active && r.me && !r.me.finished;
-  pitNote.classList.toggle('hidden', !hard);
+  const live = r.active && r.me && !r.me.finished;
+  const hard = r.mode === 'hard' && live;
+  const tyres = live ? r.tyres : null;
+  pitNote.classList.toggle('hidden', !hard && !tyres);
+  if (tyres) {
+    // Extreme mode: which lap the tyres are on, and what to do about it.
+    const st = r.pit;
+    let text = `Tyres: lap ${tyres.lap} of ${tyres.of}`;
+    if (st.phase === 'stopped') text = '';
+    else if (st.phase === 'in') text = 'Pit lane: stop in the yellow box';
+    else if (tyres.worn) text = 'Tyres worn out: speed cut by 80%. Pit now';
+    else if (tyres.last) text = `Tyres: lap ${tyres.lap} of ${tyres.of}. Pit this lap`;
+    pitNote.textContent = text;
+    pitNote.classList.toggle('done', tyres.lap === 1 && st.phase !== 'in');
+    pitNote.classList.toggle('warn', tyres.worn || (tyres.last && st.phase === 'none'));
+    return;
+  }
   if (!hard) return;
   const st = r.pit;
   let text = '';
@@ -190,7 +205,7 @@ app.connectRoom = async (kind, code) => {
     playerId = id;
     storePlayerId(id);
   });
-  if (kind === 'create') await room.create({ ...app.profile, map: app.settings.map, mode: app.settings.mode });
+  if (kind === 'create') await room.create({ ...app.profile, map: app.settings.map, mode: app.settings.mode, laps: app.settings.mode === 'extreme' ? app.settings.xLaps : undefined });
   else await room.join(code, app.profile);
 
   app.room = room;
@@ -294,7 +309,8 @@ app.startPractice = (vsAi = app.soloVsAi) => {
   app.solo = true;
   app.soloVsAi = !!vsAi;
   const name = app.profile.name.trim() || 'You';
-  app.race.startSolo({ ...app.profile, name }, vsAi ? app.settings.aiLaps : 3, app.settings.map, app.settings.mode, vsAi ? app.settings.ai : null);
+  const laps = app.settings.mode === 'extreme' ? app.settings.xLaps : vsAi ? app.settings.aiLaps : 3;
+  app.race.startSolo({ ...app.profile, name }, laps, app.settings.map, app.settings.mode, vsAi ? app.settings.ai : null);
 };
 
 // ---------------------------------------------------------------------------

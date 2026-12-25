@@ -1,5 +1,5 @@
 import { buildMapPicker, buildModePicker } from './MapPicker.js';
-import { COLOR_IDS, LAP_OPTIONS, MAX_PLAYERS, MIN_PLAYERS, colorById } from '../utils/Constants.js';
+import { COLOR_IDS, LAP_OPTIONS, MAX_PLAYERS, MIN_PLAYERS, colorById, fixLaps } from '../utils/Constants.js';
 import { escapeHtml } from '../utils/Helpers.js';
 import { paintCarPreview } from '../game/CarSprites.js';
 import { gridCandidates, notReady, raceInProgress } from '../multiplayer/PlayerManager.js';
@@ -48,15 +48,28 @@ export function initLobby(app) {
   );
 
   const lapsRoot = $('#laps-picker');
+  // Extreme mode: any number of laps from 15 to 50, on a slider.
+  const slider = $('#laps-slider');
+  const range = slider.querySelector('input');
+  range.addEventListener('input', () => {
+    slider.querySelector('output').textContent = range.value + ' laps';
+    room()?.setLaps(Number(range.value));
+  });
   const renderLaps = () => {
     const r = room();
     if (!r) return;
+    const extreme = r.mode === 'extreme';
+    lapsRoot.classList.toggle('hidden', extreme);
+    slider.classList.toggle('hidden', !extreme);
+    range.disabled = !r.isHost;
+    if (extreme && document.activeElement !== range) range.value = r.laps;
+    slider.querySelector('output').textContent = r.laps + ' laps';
     lapsRoot.innerHTML = '';
     for (const n of LAP_OPTIONS) {
       const b = document.createElement('button');
       b.textContent = n;
       b.className = r.laps === n ? 'sel' : '';
-      b.disabled = !r.isHost || (r.mode === 'hard' && n < 2);
+      b.disabled = !r.isHost || fixLaps(n, r.mode) !== n;
       b.addEventListener('click', () => {
         r.setLaps(n);
         renderLaps();
@@ -65,7 +78,7 @@ export function initLobby(app) {
     }
     $('#laps-note').textContent = r.isHost ? '' : '(set by host)';
     $('#map-note').textContent = r.isHost ? '' : '(set by host)';
-    $('#mode-note').textContent = r.mode === 'hard' ? '(one pit stop each)' : r.isHost ? '' : '(set by host)';
+    $('#mode-note').textContent = r.mode === 'hard' ? '(one pit stop each)' : r.mode === 'extreme' ? '(tyres last 5 laps)' : r.isHost ? '' : '(set by host)';
     renderMap();
     renderMode();
   };

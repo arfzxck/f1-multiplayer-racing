@@ -42,7 +42,7 @@ export function stepCar(car, inp, track, dt, sensitivity = 1) {
   }
   car.boosting = boosting;
 
-  const vtop = boosting ? P.VTOP_BOOST : P.VTOP;
+  const vtop = (boosting ? P.VTOP_BOOST : P.VTOP) * (car.tyreK || 1); // worn-out tyres (extreme mode) cut the top speed
   const engine = (boosting ? P.ACCEL_BOOST : P.ACCEL) * (grass ? P.GRASS_ENGINE : 1);
   if (throttle > 0) vf += engine * throttle * clamp(1 - vf / vtop, 0, 1.2) * dt;
   if (vf > vtop) vf -= (vf - vtop) * 1.5 * dt;

@@ -1,8 +1,8 @@
-import { DEFAULT_LAPS, LAP_OPTIONS, MAX_PLAYERS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, COLOR_IDS, DESIGN_IDS } from '../utils/Constants.js';
+import { DEFAULT_LAPS, MAX_PLAYERS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, COLOR_IDS, DESIGN_IDS } from '../utils/Constants.js';
 import { Emitter, now, randomId, sanitizeName } from '../utils/Helpers.js';
 import { comparePlayers, freeColor, isValidCode, normalizeCode, sortPlayers } from './PlayerManager.js';
 import { DEFAULT_TRACK, TRACK_IDS } from '../game/Tracks.js';
-import { MODE_IDS } from '../utils/Constants.js';
+import { MODE_IDS, fixLaps } from '../utils/Constants.js';
 
 export class RoomError extends Error {
   constructor(code, message) {
@@ -126,6 +126,7 @@ export class RoomManager extends Emitter {
     else if (!list.length && TRACK_IDS.includes(profile.map)) this.map = profile.map;
     if (list.length && MODE_IDS.includes(list[0].mode)) this.mode = list[0].mode;
     else if (!list.length && MODE_IDS.includes(profile.mode)) this.mode = profile.mode;
+    if (!list.length) this.laps = fixLaps(Number.isInteger(profile.laps) ? profile.laps : this.laps, this.mode);
     this.me = {
       id: this.id,
       name: sanitizeName(profile.name),
@@ -283,8 +284,7 @@ export class RoomManager extends Emitter {
   }
 
   setLaps(laps) {
-    if (!this.isHost || !LAP_OPTIONS.includes(laps)) return;
-    if (this.mode === 'hard' && laps < 2) return; // the pit stop must come before the final lap
+    if (!this.isHost || fixLaps(laps, this.mode) !== laps) return; // each mode has its own range of laps
     this.laps = laps;
     this._update({ laps });
     this.emit('laps', laps);
@@ -298,13 +298,14 @@ export class RoomManager extends Emitter {
     this.emit('map', map);
   }
 
-  /** Host only: normal race or hard mode (compulsory pit stop). */
+  /** Host only: normal race, hard mode (compulsory pit stop) or extreme mode (tyre wear, long race). */
   setMode(mode) {
     if (!this.isHost || !MODE_IDS.includes(mode)) return;
     this.mode = mode;
     this._update({ mode });
     this.emit('mode', mode);
-    if (mode === 'hard' && this.laps < 2) this.setLaps(2);
+    const laps = fixLaps(this.laps, mode);
+    if (laps !== this.laps) this.setLaps(laps);
   }
 
   // --- messages -----------------------------------------------------------
