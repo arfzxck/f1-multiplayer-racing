@@ -45,7 +45,7 @@ export const EXTREME = {
   WORN_FIRST: 0.1, // top speed lost on the first lap after that (the fifth lap runs at 90%)
   WORN_STEP: 0.05, // and on every further lap: 85% on the sixth, 80% on the seventh, ...
   WORN_MIN: 0.1, // the car always keeps this much
-  MIN_LAPS: 15,
+  MIN_LAPS: 12,
   MAX_LAPS: 50,
 };
 

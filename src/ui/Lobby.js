@@ -48,7 +48,7 @@ export function initLobby(app) {
   );
 
   const lapsRoot = $('#laps-picker');
-  // Extreme mode: any number of laps from 15 to 50, on a slider.
+  // Extreme mode: any number of laps from 12 to 50, on a slider.
   const slider = $('#laps-slider');
   const range = slider.querySelector('input');
   range.addEventListener('input', () => {

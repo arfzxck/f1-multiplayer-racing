@@ -237,7 +237,7 @@ export function initMenu(app) {
     pick('aiLaps')(Math.max(n, minLaps()));
     setTimeout(lockLaps, 0);
   });
-  // Extreme mode: laps on a slider, 15 to 50, also for practice. Otherwise the fixed choices (VS AI only).
+  // Extreme mode: laps on a slider, 12 to 50, also for practice. Otherwise the fixed choices (VS AI only).
   const xl = $('#ai-xlaps');
   const xr = xl.querySelector('input');
   const showLaps = () => {
@@ -255,7 +255,7 @@ export function initMenu(app) {
   });
   const summary = () => {
     const track = TRACKS.find((t) => t.id === s.map) || TRACKS[0];
-    $('#solo-mode-note').textContent = s.mode === 'extreme' ? 'Extreme: 15 to 50 laps. Tyres last 4 laps: after that your top speed drops to 90%, then 5% more on every lap until you pit.' : s.mode === 'hard' ? 'Hard: one pit stop is compulsory, with a tyre-change game.' : 'Normal: a straight race, no pit stop.';
+    $('#solo-mode-note').textContent = s.mode === 'extreme' ? 'Extreme: 12 to 50 laps. Tyres last 4 laps: after that your top speed drops to 90%, then 5% more on every lap until you pit.' : s.mode === 'hard' ? 'Hard: one pit stop is compulsory, with a tyre-change game.' : 'Normal: a straight race, no pit stop.';
     showLaps();
     $('#ai-summary').textContent = (soloVsAi ? 'You against five computer drivers on ' : 'On your own on ') + track.name + '.';
   };
