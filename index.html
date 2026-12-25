@@ -229,7 +229,7 @@
               <h3>Driving tips</h3>
               <p>Brake before the corner, not in it. Grass is slow and the barriers cost speed. Boost drains while held and needs a moment to recharge, so save it for the straights. Press C to switch between the chase and cockpit cameras. Laps only count if you drive the whole circuit in the right direction.</p>
               <h3>On a phone or tablet</h3>
-              <p>Steer with the arrows on the left; throttle, brake and boost are on the right. Landscape works best.</p>
+              <p>Steer with the round arrows on the left, with the boost button above them. The gas and brake pedals are on the right. The game is always shown in landscape: hold the phone sideways.</p>
             </div>
           </div>
         </div>
@@ -282,7 +282,7 @@
     <!-- RACE HUD -->
     <div id="hud" class="hidden">
       <div class="hud-top">
-        <div class="hud-cell"><small>POS</small><b id="hud-pos">1</b><span id="hud-of">/1</span></div>
+        <div class="hud-cell"><small>POS</small><b id="hud-pos">1</b><sup id="hud-ord">ST</sup><span id="hud-of">/1</span></div>
         <div class="hud-cell"><small>LAP</small><b id="hud-lap">1</b><span id="hud-laps">/3</span></div>
         <div class="hud-cell wide"><small>TIME</small><b id="hud-time">0:00.000</b></div>
         <div class="hud-cell wide optional"><small>LAST LAP</small><b id="hud-last">--</b></div>
@@ -312,6 +312,7 @@
           <b id="hud-speed">0</b>
           <small>KM/H</small>
         </div>
+        <div id="rev" class="rev" aria-hidden="true"></div>
         <div class="boost">
           <small>BOOST</small>
           <div class="boost-bar"><i id="bar-boost"></i></div>
@@ -322,14 +323,14 @@
       <div id="pit-note" class="pit-note hidden"></div>
       <div id="touch" class="touch hidden">
         <div class="touch-left">
-          <button class="tbtn" data-ctl="left">&#9664;</button>
-          <button class="tbtn" data-ctl="right">&#9654;</button>
+          <button class="tbtn nitro" data-ctl="boost" aria-label="Boost">&#9889;</button>
+          <button class="tbtn" data-ctl="left" aria-label="Steer left">&#9664;</button>
+          <button class="tbtn" data-ctl="right" aria-label="Steer right">&#9654;</button>
         </div>
         <div class="touch-right">
-          <button class="tbtn small boost" data-ctl="boost">BOOST</button>
           <button class="tbtn small" data-ctl="handbrake">HB</button>
-          <button class="tbtn brake" data-ctl="down">BRAKE</button>
-          <button class="tbtn gas" data-ctl="up">GAS</button>
+          <button class="tbtn pedal-btn brake" data-ctl="down"><span>BRAKE</span></button>
+          <button class="tbtn pedal-btn gas" data-ctl="up"><span>GAS</span></button>
         </div>
       </div>
     </div>

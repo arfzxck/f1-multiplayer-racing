@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { view } from '../utils/Viewport.js';
 import { PHYS, TRACK, colorById, livery } from '../utils/Constants.js';
 import { clamp, wrapAngle } from '../utils/Helpers.js';
 
@@ -85,8 +86,8 @@ export class Renderer3D {
 
   resize() {
     const cap = this.quality === 'high' ? 2 : this.quality === 'medium' ? 1.5 : 1;
-    this.vw = window.innerWidth;
-    this.vh = window.innerHeight;
+    this.vw = view.w;
+    this.vh = view.h;
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
     this.gl.setSize(this.vw, this.vh, false);
     this.camera.aspect = this.vw / this.vh;

@@ -17,9 +17,11 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 | Brake, then reverse | S or Down | BRAKE |
 | Steer | A / D or Left / Right | Arrow buttons |
 | Handbrake | Space | HB |
-| Boost | Shift | BOOST |
+| Boost | Shift | Lightning button |
 | Change camera (chase, cockpit) | C | Camera button |
 | Leave the race | Esc | X button |
+
+On a phone the game is always shown in landscape. If the phone is held upright the page is turned a quarter turn, so hold it sideways. The phone HUD shows position, lap and time top left, speed and boost top right, steering bottom left and the pedals bottom right.
 
 ## Circuits
 

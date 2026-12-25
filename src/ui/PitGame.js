@@ -1,4 +1,5 @@
 import { PIT } from '../utils/Constants.js';
+import { toLocal, view } from '../utils/Viewport.js';
 
 /**
  * Pit stop mini-game. Tyres are thrown up from the bottom of the screen; hit four of
@@ -16,8 +17,8 @@ export function initPitGame(app) {
 
   const resize = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    W = window.innerWidth;
-    H = window.innerHeight;
+    W = view.w;
+    H = view.h;
     canvas.width = W * dpr;
     canvas.height = H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -59,8 +60,7 @@ export function initPitGame(app) {
   };
 
   const pos = (e) => {
-    const b = canvas.getBoundingClientRect();
-    return [e.clientX - b.left, e.clientY - b.top];
+    return toLocal(e.clientX, e.clientY);
   };
   canvas.addEventListener('pointerdown', (e) => {
     e.preventDefault();

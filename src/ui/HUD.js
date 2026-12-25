@@ -9,6 +9,8 @@ export function initHUD(app) {
   const el = {
     pos: $('#hud-pos'),
     of: $('#hud-of'),
+    ord: $('#hud-ord'),
+    rev: $('#rev'),
     lap: $('#hud-lap'),
     laps: $('#hud-laps'),
     time: $('#hud-time'),
@@ -27,6 +29,17 @@ export function initHUD(app) {
     map: $('#minimap'),
   };
   const lamps = $$('#lights i');
+  // Phone HUD rev bar: a wedge of segments that fills with speed.
+  const REV = 18;
+  for (let i = 0; i < REV; i++) {
+    const s = document.createElement('i');
+    s.style.height = `${28 + (72 * i) / (REV - 1)}%`;
+    s.style.setProperty('--c', i < 10 ? '#4db4ff' : i < 14 ? '#b06cff' : '#ff2a55');
+    el.rev.appendChild(s);
+  }
+  const revs = [...el.rev.children];
+  let revOn = -1;
+  const ORD = ['TH', 'ST', 'ND', 'RD'];
   const track = app.track;
 
   // --- minimap: the outline is drawn once, the dots every frame ---
@@ -149,6 +162,11 @@ export function initHUD(app) {
     el.speed.textContent = kmh;
     el.arc.style.strokeDashoffset = String(ARC * (1 - clamp(car.speed / PHYS.VTOP_BOOST, 0, 1)));
     el.arc.classList.toggle('boost', car.boosting);
+    const on = Math.round(REV * clamp(car.speed / PHYS.VTOP_BOOST, 0, 1));
+    if (on !== revOn) {
+      revOn = on;
+      revs.forEach((s, i) => s.classList.toggle('on', i < on));
+    }
     el.throttle.style.height = `${car.throttle * 100}%`;
     el.brake.style.height = car.braking || (app.input.state.brake && race.phase === 'racing') ? '100%' : '0%';
     el.boost.style.width = `${car.boostEnergy * 100}%`;
@@ -163,6 +181,7 @@ export function initHUD(app) {
       renderBoard(el.board, rows, race.laps);
       const idx = rows.findIndex((r) => r.isMe);
       el.pos.textContent = idx + 1;
+      el.ord.textContent = ORD[idx + 1] || 'TH';
       el.of.textContent = `/${rows.length}`;
       el.lap.textContent = rows[idx] ? rows[idx].lap : 1;
       el.laps.textContent = `/${race.laps}`;

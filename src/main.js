@@ -2,6 +2,7 @@ import './styles/main.css';
 import './styles/menu.css';
 import './styles/lobby.css';
 import './styles/game.css';
+import { initViewport } from './utils/Viewport.js';
 
 import { MIN_PLAYERS } from './utils/Constants.js';
 import { formatTime } from './utils/Helpers.js';
@@ -41,6 +42,7 @@ app.input = new Input();
 app.race = new RaceManager(app.track);
 app.engine = new GameEngine($('#game'), app);
 document.body.classList.toggle('touch-ui', app.touch);
+initViewport();
 app.input.bindTouch($('#touch'));
 
 let playerId = loadPlayerId(newPlayerId);
