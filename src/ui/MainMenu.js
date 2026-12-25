@@ -310,7 +310,7 @@ export function initMenu(app) {
     renderDesigns();
     renderCreateMap();
     renderCreateMode();
-    if (!nick.value) nick.focus();
+    if (!nick.value && !app.touch) nick.focus(); // on a phone the keyboard waits for a tap
   }
 
   return { openPlay };

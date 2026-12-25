@@ -5,9 +5,14 @@
  */
 const coarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 
+// The on-screen keyboard always opens the way the phone is held, so while a
+// text box has the cursor the page is shown upright as well.
+let writing = false;
+const isTextBox = (t) => !!t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(t.type)));
+
 export const view = {
   get rot() {
-    return coarse && window.innerHeight > window.innerWidth;
+    return coarse && !writing && window.innerHeight > window.innerWidth;
   },
   get w() {
     return this.rot ? window.innerHeight : window.innerWidth;
@@ -92,6 +97,18 @@ export function initViewport() {
     b.style.height = view.rot ? `${view.h}px` : '';
   };
   apply();
+  const setWriting = (on, el) => {
+    if (writing === on) return;
+    const was = view.rot;
+    writing = on;
+    if (view.rot === was) return;
+    apply();
+    window.dispatchEvent(new Event('resize')); // the 3D view follows the layout
+    if (on) requestAnimationFrame(() => el.scrollIntoView({ block: 'center' }));
+  };
+  document.addEventListener('focusin', (e) => isTextBox(e.target) && setWriting(true, e.target));
+  // Wait a moment: moving from one text box to the next must not flip the page twice.
+  document.addEventListener('focusout', () => setTimeout(() => !isTextBox(document.activeElement) && setWriting(false), 80));
   window.addEventListener('resize', apply);
   window.addEventListener('orientationchange', () => setTimeout(apply, 200));
 }
