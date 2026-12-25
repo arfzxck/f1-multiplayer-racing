@@ -58,6 +58,8 @@ The mode is chosen in the same places as the circuit.
 
 **VS AI** on the main menu opens a setup screen where you choose the circuit, the mode, the difficulty, your car (colour and design) and the number of laps, then start a race on your own against five computer drivers. Nothing is sent over the network; the five cars are simulated in your browser.
 
+VS AI and Practice Laps can be paused (pause button, P or Esc). The clock, your car and the computer drivers all stop; Resume counts 3-2-1 and the race carries on where it stopped. A race in a room cannot be paused.
+
 | Level | How it drives |
 | --- | --- |
 | Easy | Stays near the middle of the road, brakes early, well below top speed, misjudges corners fairly often |

@@ -895,6 +895,52 @@ console.log('VS AI');
       assert.ok(r.race.me.finished, `${def.name}: the player finished too`);
     }
   });
+  await test('pausing a VS AI race freezes every car and the clock; resuming counts 3-2-1 and carries on', () => {
+    const tr = new Track();
+    const race = new RaceManager(tr);
+    race.input.throttle = 1;
+    let now = 1000;
+    race.clock = () => now;
+    const seen = [];
+    race.on('resumeCount', (c) => seen.push(c));
+    race.on('resumed', () => seen.push('go'));
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 3, 'suzuka', 'normal', 'pro');
+    const tick = (ms) => {
+      for (let i = 0; i < ms; i += 16) {
+        now += 16;
+        race.update();
+      }
+    };
+    tick(10000);
+    assert.equal(race.phase, 'racing');
+    const snap = () => [...race.entries.values()].map((e) => [e.car.x, e.car.y, e.car.speed].join(','));
+    const before = snap();
+    const rt = race.raceTime();
+    assert.ok(race.pause());
+    tick(20000);
+    assert.deepEqual(snap(), before, 'nobody moved while paused');
+    assert.equal(race.raceTime(), rt, 'the clock stood still');
+    race.resume();
+    tick(2900);
+    assert.deepEqual(snap(), before, 'still frozen during the count');
+    assert.deepEqual(seen, [3, 2, 1]);
+    tick(200);
+    assert.equal(seen.at(-1), 'go');
+    assert.ok(race.raceTime() - rt < 200, 'the race time carries on from where it stopped');
+    tick(2000);
+    const after = snap();
+    assert.ok(after.every((v, i) => v !== before[i]), 'everyone is driving again');
+    const ai = [...race.entries.values()].find((e) => e.ai);
+    assert.ok(ai.car.speed > 100, 'no jump or stall after the pause');
+    race.abort();
+  });
+  await test('a race in a room cannot be paused', () => {
+    const tr = new Track();
+    const race = new RaceManager(tr);
+    race.room = { send() {} };
+    race.phase = 'racing';
+    assert.equal(race.pause(), false);
+  });
   await test('VS AI has no car-to-car contact: a computer driver passes straight through a car standing in its path', () => {
     const t = new Track('monaco');
     const race = new RaceManager(t);

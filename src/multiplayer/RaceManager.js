@@ -69,6 +69,7 @@ export class RaceManager extends Emitter {
   /** Stop without results (leaving the room, quitting practice). */
   abort() {
     this.phase = 'idle';
+    this.paused = false;
     this.entries.clear();
     this.me = null;
   }
@@ -177,6 +178,8 @@ export class RaceManager extends Emitter {
     this._field = null;
     for (const e of this.entries.values()) if (e.ai) this.aiCount++;
     this.firstFinish = null;
+    this.paused = false;
+    this.resumeAt = 0;
     this.simT = 0;
     this.lastSend = 0;
     this.lastCount = null;
@@ -189,12 +192,49 @@ export class RaceManager extends Emitter {
   // --- per-frame ----------------------------------------------------------
 
   raceTime() {
-    return this.clock() - this.localStart;
+    return (this.paused ? this.pausedAt : this.clock()) - this.localStart;
+  }
+
+  /**
+   * Freeze a race that is not in a room (practice, VS AI): my car, the computer
+   * drivers and the race clock all stop. A room race cannot be paused.
+   */
+  pause() {
+    if (!this.active || this.room || this.paused) return false;
+    this.paused = true;
+    this.pausedAt = this.clock();
+    this.resumeAt = 0;
+    this.emit('paused');
+    return true;
+  }
+
+  /** Count down, then carry on exactly where the race stopped. */
+  resume(delayMs = 3000) {
+    if (!this.paused || this.resumeAt) return;
+    this.resumeAt = this.clock() + delayMs;
+    this.lastCount = null;
   }
 
   update() {
     if (!this.active) return;
     const t = this.clock();
+    if (this.paused) {
+      if (!this.resumeAt) return;
+      if (t < this.resumeAt) {
+        const c = Math.ceil((this.resumeAt - t) / 1000);
+        if (c !== this.lastCount) {
+          this.lastCount = c;
+          this.emit('resumeCount', c);
+        }
+        return;
+      }
+      // Move the start of the race later by the time spent paused: nothing else changes.
+      this.localStart += t - this.pausedAt;
+      this.paused = false;
+      this.resumeAt = 0;
+      this.lastCount = null;
+      this.emit('resumed');
+    }
     const rt = t - this.localStart;
 
     if (this.phase === 'countdown') {

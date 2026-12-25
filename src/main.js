@@ -318,6 +318,7 @@ race.on('start', () => {
   app.input.enabled = true;
   app.input.releaseAll();
   hud.reset();
+  $('#hud-pause').classList.toggle('hidden', !app.solo);
   showScreen('game');
   app.audio.setEngine(true);
 });
@@ -387,14 +388,43 @@ $('#hud-mute').addEventListener('click', (e) => {
   e.currentTarget.textContent = app.audio.muted ? '\u{1F507}' : '\u{1F50A}';
 });
 $('#hud-quit').addEventListener('click', () => {
+  if (race.paused) return;
+  const wasRunning = app.solo && !pitGame.state.active && race.pause(); // nothing moves while you decide
+  if (wasRunning) app.audio.setEngine(false);
   modal({
     title: app.solo ? 'End practice?' : 'Leave the race?',
     body: app.solo ? '<p>Your practice session will end.</p>' : '<p>You will leave the room and be classified as retired.</p>',
-    actions: [{ label: 'Keep racing' }, { label: 'Leave', primary: true, onClick: () => app.leaveRoom() }],
+    actions: [{ label: 'Keep racing', onClick: () => wasRunning && race.resume() }, { label: 'Leave', primary: true, onClick: () => app.leaveRoom() }],
   });
 });
+// Pause: only when racing alone (practice, VS AI). Everything stops, and a 3-2-1 count leads back in.
+const pauseRace = () => {
+  if (!app.solo || pitGame.state.active || !race.pause()) return;
+  app.input.releaseAll();
+  app.audio.setEngine(false);
+  modal({
+    title: 'Paused',
+    body: '<p>The race is stopped. The clock and the other cars wait for you.</p>',
+    actions: [
+      { label: 'Leave', onClick: () => app.leaveRoom() },
+      { label: 'Resume', primary: true, onClick: () => race.resume() },
+    ],
+  });
+};
+$('#hud-pause').addEventListener('click', pauseRace);
+race.on('resumeCount', (c) => {
+  hud.count(c);
+  app.audio.play('light');
+});
+race.on('resumed', () => {
+  hud.go();
+  app.audio.play('go');
+  app.audio.setEngine(true);
+});
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Escape' && currentScreen() === 'game' && $('#modal').classList.contains('hidden')) $('#hud-quit').click();
+  if (currentScreen() !== 'game' || !$('#modal').classList.contains('hidden')) return;
+  if (app.solo && (e.code === 'Escape' || e.code === 'KeyP')) pauseRace();
+  else if (e.code === 'Escape') $('#hud-quit').click();
 });
 
 // Leave cleanly when the page closes so the others see it immediately.
