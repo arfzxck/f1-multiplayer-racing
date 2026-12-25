@@ -21,7 +21,7 @@ import { initLobby } from './ui/Lobby.js';
 import { initHUD } from './ui/HUD.js';
 import { initResults } from './ui/Results.js';
 import { initSettings } from './ui/Settings.js';
-import { buildMapPicker, buildModePicker } from './ui/MapPicker.js';
+import { buildMapPicker } from './ui/MapPicker.js';
 import { initPitGame } from './ui/PitGame.js';
 
 const params = new URLSearchParams(location.search);
@@ -153,21 +153,6 @@ const renderMenuMap = buildMapPicker(
   },
 );
 app.syncTrack();
-const modeNote = () => {
-  $('#menu-mode-note').textContent = app.settings.mode === 'hard' ? 'Hard: everyone must make one pit stop, with a tyre-change game.' : 'Normal: a straight race, no pit stop.';
-};
-buildModePicker(
-  $('#menu-mode'),
-  () => app.settings.mode,
-  () => true,
-  (id) => {
-    app.audio.play('click');
-    app.settings.mode = id;
-    saveSettings(app.settings);
-    modeNote();
-  },
-);
-modeNote();
 
 // ---------------------------------------------------------------------------
 // Pit stops (hard mode)

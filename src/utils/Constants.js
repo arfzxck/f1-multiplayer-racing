@@ -16,8 +16,11 @@ export const COLORS = [
   { id: 'purple', name: 'Purple', hex: '#9a4dff', dark: '#47198a', team: 'Violet Storm' },
   { id: 'white', name: 'White', hex: '#f1f3f6', dark: '#7e8794', team: 'Ghost Works' },
   // Two-tone cars: `hex` is the colour used in lists and on the map, `body` the bodywork.
-  { id: 'teal', name: 'Black and teal', hex: '#00d2be', dark: '#00a596', body: '#14161a', accent: '#00d2be', team: 'Obsidian Jade' },
-  { id: 'orange', name: 'Orange and black', hex: '#ff8000', dark: '#17181c', body: '#ff8000', accent: '#17181c', team: 'Ember Vortex' },
+  { id: 'teal', name: 'Black and teal', hex: '#00d2be', dark: '#00a596', body: '#14161a', accent: '#00d2be', team: 'AMG Mercedes' },
+  { id: 'orange', name: 'Orange and black', hex: '#ff8000', dark: '#17181c', body: '#ff8000', accent: '#17181c', team: 'McLaren' },
+  { id: 'ferrari', name: 'Red and yellow', hex: '#ff2800', dark: '#8f1300', body: '#ff2800', accent: '#ffe100', team: 'Ferrari' },
+  { id: 'audi', name: 'Silver and red', hex: '#b4bac2', dark: '#15171b', body: '#b4bac2', accent: '#f50537', team: 'Audi' },
+  { id: 'redbull', name: 'Navy, red and yellow', hex: '#3b5bdb', dark: '#d9122b', body: '#16224f', accent: '#ffc906', team: 'Red Bull' },
 ];
 export const COLOR_IDS = COLORS.map((c) => c.id);
 export const colorById = (id) => COLORS.find((c) => c.id === id) || COLORS[0];

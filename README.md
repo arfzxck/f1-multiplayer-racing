@@ -7,7 +7,7 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 - Plain HTML, CSS and JavaScript, drawn with Three.js (WebGL) and built with Vite.
 - Hosted as a static site on GitHub Pages. There is no game server to run.
 - Multiplayer uses Supabase Realtime (Broadcast for car positions, Presence for the lobby).
-- All artwork and sound are generated in code. The circuit, teams and sponsors are fictional.
+- All artwork and sound are generated in code. The sponsors are fictional. Five of the car colours carry the name of the real team they resemble (text only, no logos).
 
 ## Controls
 
@@ -52,11 +52,11 @@ In hard mode:
 - Cars pass through each other anywhere on the pit tarmac, so there are no crashes in the pits.
 - Other players' games only accept a finish from a car they watched standing still in the pit lane, so a modified client cannot skip the stop.
 
-The mode is chosen next to the circuit: on the main menu for practice, by the host in the lobby for a room.
+The mode is chosen on the setup screen that opens when you press VS AI or Practice Laps, and by the host in the lobby for a room.
 
 ## VS AI
 
-**VS AI** on the main menu opens a setup screen where you choose the difficulty, your car (colour and design) and the number of laps, then start a race on your own against five computer drivers. The circuit and the mode are the ones selected on the main menu. Nothing is sent over the network; the five cars are simulated in your browser.
+**VS AI** on the main menu opens a setup screen where you choose the mode, the difficulty, your car (colour and design) and the number of laps, then start a race on your own against five computer drivers. The circuit is the one selected on the main menu. Nothing is sent over the network; the five cars are simulated in your browser.
 
 | Level | How it drives |
 | --- | --- |

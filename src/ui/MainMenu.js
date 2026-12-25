@@ -1,7 +1,7 @@
 import { COLORS, DESIGNS, LAP_OPTIONS, colorById } from '../utils/Constants.js';
 import { AI_LEVELS, aiLevel } from '../game/AIDriver.js';
 import { TRACKS } from '../game/Tracks.js';
-import { buildPicker } from './MapPicker.js';
+import { buildModePicker, buildPicker } from './MapPicker.js';
 import { sanitizeName } from '../utils/Helpers.js';
 import { saveProfile, saveSettings } from '../utils/Storage.js';
 import { drawCarShape, paintCarPreview } from '../game/CarSprites.js';
@@ -63,8 +63,8 @@ export function initMenu(app) {
       const act = b.dataset.act;
       if (act === 'play' || act === 'create') openPlay('create');
       else if (act === 'join') openPlay('join');
-      else if (act === 'practice') app.startPractice(false);
-      else if (act === 'vsai') openVsAi();
+      else if (act === 'practice') openSolo(false);
+      else if (act === 'vsai') openSolo(true);
       else if (act === 'howto') showScreen('howto');
       else if (act === 'settings') showScreen('settings');
     }),
@@ -203,7 +203,8 @@ export function initMenu(app) {
   codeInput.addEventListener('keydown', (e) => e.key === 'Enter' && go('join'));
   nick.addEventListener('keydown', (e) => e.key === 'Enter' && nick.blur());
 
-  // --- VS AI setup: difficulty, car and laps, then start ---
+  // --- VS AI / practice setup: mode and car, for VS AI also difficulty and laps, then start ---
+  let soloVsAi = true;
   const s = app.settings;
   const aiTeam = $('#ai-team-name');
   let renderAiDesigns = () => {};
@@ -236,22 +237,41 @@ export function initMenu(app) {
     pick('aiLaps')(Math.max(n, minLaps()));
     setTimeout(lockLaps, 0);
   });
+  const summary = () => {
+    const track = TRACKS.find((t) => t.id === s.map) || TRACKS[0];
+    $('#solo-mode-note').textContent = s.mode === 'hard' ? 'Hard: one pit stop is compulsory, with a tyre-change game.' : 'Normal: a straight race, no pit stop.';
+    $('#ai-summary').textContent = (soloVsAi ? 'You against five computer drivers on ' : 'On your own on ') + track.name + '. The circuit is chosen on the main menu.';
+  };
+  const renderMode = buildModePicker($('#solo-mode'), () => s.mode, () => true, (id) => {
+    pick('mode')(id);
+    summary();
+    // Hard mode has no one-lap race: move the choice up and show it.
+    s.aiLaps = Math.max(s.aiLaps, minLaps());
+    saveSettings(s);
+    renderAiLaps();
+    lockLaps();
+  });
   $('#btn-vsai-start').addEventListener('click', () => {
     app.audio.unlock();
     app.audio.play('click');
     s.aiLaps = Math.max(s.aiLaps, minLaps());
-    app.startPractice(true);
+    app.startPractice(soloVsAi);
   });
-  function openVsAi() {
+  function openSolo(vsAi) {
+    soloVsAi = vsAi;
+    $('#solo-title').textContent = vsAi ? 'VS AI' : 'Practice Laps';
+    $('#btn-vsai-start span').textContent = vsAi ? 'Start Race' : 'Start Practice';
+    $('#ai-level-field').classList.toggle('hidden', !vsAi);
+    $('#ai-laps-field').classList.toggle('hidden', !vsAi);
     renderAiColors();
     renderAiDesigns();
+    renderMode();
     renderAiLevel();
     renderAiLaps();
     lockLaps();
     setAiTeam();
     aiNote();
-    const track = TRACKS.find((t) => t.id === s.map) || TRACKS[0];
-    $('#ai-summary').textContent = 'You against five computer drivers on ' + track.name + ', ' + (s.mode === 'hard' ? 'hard mode (one pit stop)' : 'normal mode') + '. The circuit and mode are chosen on the main menu.';
+    summary();
     showScreen('vsai');
   }
 
