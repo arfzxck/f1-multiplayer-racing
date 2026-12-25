@@ -107,6 +107,8 @@ input[type='text']:focus { border-color: var(--red); box-shadow: 0 0 0 3px rgba(
 .segmented { display: flex; flex-wrap: wrap; gap: 6px; }
 .segmented button { flex: 1; min-width: 44px; background: #0e0f13; border: 1px solid var(--line); padding: 8px 6px; border-radius: 4px; cursor: pointer; font-weight: 700; transition: 0.14s; }
 .segmented button.sel { background: var(--red); border-color: var(--red); }
+/* Circuit names are long: let each button take the room it needs and wrap. */
+#solo-map button, #create-map button { flex: 1 1 auto; padding: 8px 12px; white-space: nowrap; }
 .segmented button:disabled { cursor: default; opacity: 0.55; }
 .segmented button.sel:disabled { opacity: 1; }
 

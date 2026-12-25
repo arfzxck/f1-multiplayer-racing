@@ -21,7 +21,6 @@ import { initLobby } from './ui/Lobby.js';
 import { initHUD } from './ui/HUD.js';
 import { initResults } from './ui/Results.js';
 import { initSettings } from './ui/Settings.js';
-import { buildMapPicker } from './ui/MapPicker.js';
 import { initPitGame } from './ui/PitGame.js';
 
 const params = new URLSearchParams(location.search);
@@ -139,19 +138,14 @@ app.syncTrack = () => {
     if (app.track.id !== id) app.track.load(id);
   }
   $('#menu-track').textContent = app.track.name;
-  renderMenuMap();
+  app.onTrackSync?.();
 };
-const renderMenuMap = buildMapPicker(
-  $('#menu-map'),
-  () => app.settings.map,
-  () => true,
-  (id) => {
-    app.audio.play('click');
-    app.settings.map = id;
-    saveSettings(app.settings);
-    app.syncTrack();
-  },
-);
+/** My own choice of circuit, made on a setup screen. */
+app.setMap = (id) => {
+  app.settings.map = id;
+  saveSettings(app.settings);
+  app.syncTrack();
+};
 app.syncTrack();
 
 // ---------------------------------------------------------------------------

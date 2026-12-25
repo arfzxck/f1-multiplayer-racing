@@ -31,7 +31,7 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 | Nürburgring | Diagonal start straight, sharp first corner, the arena, a long run down to the far hairpin and back up to the long diagonal and the chicane |
 | Monaco | Narrow streets with walls right at the kerb, a tight hairpin and a tunnel |
 
-Pick a circuit on the main menu for practice. In a room the host picks it in the lobby and everyone races on it; a room you create starts on your menu choice.
+Pick the circuit on the setup screen that opens when you press VS AI or Practice Laps. For a room, the host picks it when creating the room and can change it in the lobby; everyone races on it.
 
 All five are hand-drawn approximations that follow the corner sequence and overall shape of the real places. They are not surveyed copies and use no official branding. Circuits are defined in `src/game/Tracks.js` as a list of corner points, so adding another is a matter of adding one entry (`npm test` checks that a new layout closes, only crosses itself at a bridge, has a usable pit lane and can be lapped).
 
@@ -52,11 +52,11 @@ In hard mode:
 - Cars pass through each other anywhere on the pit tarmac, so there are no crashes in the pits.
 - Other players' games only accept a finish from a car they watched standing still in the pit lane, so a modified client cannot skip the stop.
 
-The mode is chosen on the setup screen that opens when you press VS AI or Practice Laps, and by the host in the lobby for a room.
+The mode is chosen in the same places as the circuit.
 
 ## VS AI
 
-**VS AI** on the main menu opens a setup screen where you choose the mode, the difficulty, your car (colour and design) and the number of laps, then start a race on your own against five computer drivers. The circuit is the one selected on the main menu. Nothing is sent over the network; the five cars are simulated in your browser.
+**VS AI** on the main menu opens a setup screen where you choose the circuit, the mode, the difficulty, your car (colour and design) and the number of laps, then start a race on your own against five computer drivers. Nothing is sent over the network; the five cars are simulated in your browser.
 
 | Level | How it drives |
 | --- | --- |

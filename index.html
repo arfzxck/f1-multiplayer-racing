@@ -36,10 +36,6 @@
                 <button class="btn btn-ghost" data-act="settings">Settings</button>
               </div>
             </nav>
-            <div class="menu-map">
-              <span>Circuit</span>
-              <div id="menu-map" class="segmented"></div>
-            </div>
             <p id="menu-status" class="menu-status"></p>
           </div>
           <div class="menu-right">
@@ -69,6 +65,10 @@
               </div>
             </div>
             <div class="play-actions">
+              <div class="field">
+                <span>Circuit</span>
+                <div id="solo-map" class="segmented"></div>
+              </div>
               <div class="field">
                 <span>Mode</span>
                 <div id="solo-mode" class="segmented"></div>
@@ -120,6 +120,15 @@
               </div>
               <div class="tab-body" data-body="create">
                 <p>Start a new room and share its 6-character code. Up to 6 drivers.</p>
+                <div class="field">
+                  <span>Circuit</span>
+                  <div id="create-map" class="segmented"></div>
+                </div>
+                <div class="field">
+                  <span>Mode</span>
+                  <div id="create-mode" class="segmented"></div>
+                  <small class="hint">You can still change both in the lobby.</small>
+                </div>
                 <button id="btn-create" class="btn btn-primary btn-xl"><span>Create Room</span><i>&#9654;</i></button>
               </div>
               <div class="tab-body hidden" data-body="join">
@@ -211,8 +220,8 @@
             </ul>
             <div class="tips">
               <h3>Race rules</h3>
-              <p>Up to 6 drivers, five circuits (Suzuka, Sepang, Monaco, the Nürburgring and Qatar), 3 laps by default. The host picks the circuit and the mode in the lobby. The race can only be started once every driver in the lobby is ready.</p>
-              <p><b>VS AI:</b> a race on your own against five computer drivers. Press VS AI on the main menu, then choose the mode (Normal or Hard), the difficulty (Easy, Medium, Hard or F1 Driver), your car and the number of laps. The circuit is the one selected on the main menu. Practice Laps asks for the mode and your car in the same way. They drive with the same car, the same rules and, in hard mode, the same pit stop as you. Cars pass through each other in VS AI, so there are no crashes between cars; the barriers are still solid. The better they are, the closer to the limit they drive and the fewer mistakes they make; an F1 Driver makes one mistake a race at most.</p>
+              <p>Up to 6 drivers, five circuits (Suzuka, Sepang, Monaco, the Nürburgring and Qatar), 3 laps by default. The host picks the circuit and the mode when creating the room, and can change them in the lobby. The race can only be started once every driver in the lobby is ready.</p>
+              <p><b>VS AI:</b> a race on your own against five computer drivers. Press VS AI on the main menu, then choose the mode (Normal or Hard), the difficulty (Easy, Medium, Hard or F1 Driver), the circuit, your car and the number of laps. Practice Laps asks for the circuit, the mode and your car in the same way. They drive with the same car, the same rules and, in hard mode, the same pit stop as you. Cars pass through each other in VS AI, so there are no crashes between cars; the barriers are still solid. The better they are, the closer to the limit they drive and the fewer mistakes they make; an F1 Driver makes one mistake a race at most.</p>
               <p><b>Hard mode:</b> every driver must make one pit stop before the end of the race, on any lap. Steer into the pit lane on the right before the start line: the car holds the pit speed limit and stops in the yellow box by itself, you do the steering. Hit four tyres as fast as you can, then drive back out. Only one stop is served. If you cross the line after the final lap without having stopped, your finish does not count until you have pitted and crossed the line again. Cars pass through each other in the pit lane. Hard races are at least 2 laps. Once the winner finishes, everyone else has 30 seconds to complete the race.</p>
               <h3>Driving tips</h3>
               <p>Brake before the corner, not in it. Grass is slow and the barriers cost speed. Boost drains while held and needs a moment to recharge, so save it for the straights. Press C to switch between the chase and cockpit cameras. Laps only count if you drive the whole circuit in the right direction.</p>

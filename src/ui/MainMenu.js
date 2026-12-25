@@ -1,7 +1,7 @@
 import { COLORS, DESIGNS, LAP_OPTIONS, colorById } from '../utils/Constants.js';
 import { AI_LEVELS, aiLevel } from '../game/AIDriver.js';
 import { TRACKS } from '../game/Tracks.js';
-import { buildModePicker, buildPicker } from './MapPicker.js';
+import { buildMapPicker, buildModePicker, buildPicker } from './MapPicker.js';
 import { sanitizeName } from '../utils/Helpers.js';
 import { saveProfile, saveSettings } from '../utils/Storage.js';
 import { drawCarShape, paintCarPreview } from '../game/CarSprites.js';
@@ -240,8 +240,17 @@ export function initMenu(app) {
   const summary = () => {
     const track = TRACKS.find((t) => t.id === s.map) || TRACKS[0];
     $('#solo-mode-note').textContent = s.mode === 'hard' ? 'Hard: one pit stop is compulsory, with a tyre-change game.' : 'Normal: a straight race, no pit stop.';
-    $('#ai-summary').textContent = (soloVsAi ? 'You against five computer drivers on ' : 'On your own on ') + track.name + '. The circuit is chosen on the main menu.';
+    $('#ai-summary').textContent = (soloVsAi ? 'You against five computer drivers on ' : 'On your own on ') + track.name + '.';
   };
+  const pickMap = (id) => {
+    app.audio.play('click');
+    app.setMap(id);
+    summary();
+  };
+  const renderMap = buildMapPicker($('#solo-map'), () => s.map, () => true, pickMap);
+  // Creating a room: the circuit and mode it starts with.
+  const renderCreateMap = buildMapPicker($('#create-map'), () => s.map, () => true, pickMap);
+  const renderCreateMode = buildModePicker($('#create-mode'), () => s.mode, () => true, (id) => pick('mode')(id));
   const renderMode = buildModePicker($('#solo-mode'), () => s.mode, () => true, (id) => {
     pick('mode')(id);
     summary();
@@ -265,6 +274,7 @@ export function initMenu(app) {
     $('#ai-laps-field').classList.toggle('hidden', !vsAi);
     renderAiColors();
     renderAiDesigns();
+    renderMap();
     renderMode();
     renderAiLevel();
     renderAiLaps();
@@ -282,6 +292,8 @@ export function initMenu(app) {
     showScreen('play');
     renderColors();
     renderDesigns();
+    renderCreateMap();
+    renderCreateMode();
     if (!nick.value) nick.focus();
   }
 
