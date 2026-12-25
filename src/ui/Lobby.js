@@ -1,5 +1,5 @@
 import { buildMapPicker, buildModePicker } from './MapPicker.js';
-import { LAP_OPTIONS, MAX_PLAYERS, MIN_PLAYERS, colorById } from '../utils/Constants.js';
+import { COLOR_IDS, LAP_OPTIONS, MAX_PLAYERS, MIN_PLAYERS, colorById } from '../utils/Constants.js';
 import { escapeHtml } from '../utils/Helpers.js';
 import { paintCarPreview } from '../game/CarSprites.js';
 import { gridCandidates, notReady, raceInProgress } from '../multiplayer/PlayerManager.js';
@@ -25,7 +25,7 @@ export function initLobby(app) {
   );
   renderDesigns = buildDesigns(
     $('#lobby-designs'),
-    () => room()?.me?.color || 'red',
+    () => room()?.me?.color || COLOR_IDS[0],
     () => room()?.me?.design,
     (id) => {
       room()?.setDesign(id);

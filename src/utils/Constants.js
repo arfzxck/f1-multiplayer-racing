@@ -9,18 +9,18 @@ export const ROOM_CODE_LENGTH = 6;
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export const COLORS = [
-  { id: 'red', name: 'Red', hex: '#e3122b', dark: '#7d0715', team: 'Scarlet Apex' },
-  { id: 'blue', name: 'Blue', hex: '#1f6dff', dark: '#0b2f80', team: 'Azure Velocity' },
-  { id: 'yellow', name: 'Yellow', hex: '#ffd21a', dark: '#8a6c00', team: 'Solar Flare' },
-  { id: 'green', name: 'Green', hex: '#19c463', dark: '#0a6331', team: 'Emerald Torque' },
-  { id: 'purple', name: 'Purple', hex: '#9a4dff', dark: '#47198a', team: 'Violet Storm' },
-  { id: 'white', name: 'White', hex: '#f1f3f6', dark: '#7e8794', team: 'Ghost Works' },
-  // Two-tone cars: `hex` is the colour used in lists and on the map, `body` the bodywork.
+  // `hex` is the colour used in lists and on the map, `body` the bodywork, `accent` the stripes.
   { id: 'teal', name: 'Black and teal', hex: '#00d2be', dark: '#00a596', body: '#14161a', accent: '#00d2be', team: 'AMG Mercedes' },
   { id: 'orange', name: 'Orange and black', hex: '#ff8000', dark: '#17181c', body: '#ff8000', accent: '#17181c', team: 'McLaren' },
   { id: 'ferrari', name: 'Red and yellow', hex: '#ff2800', dark: '#8f1300', body: '#ff2800', accent: '#ffe100', team: 'Ferrari' },
   { id: 'audi', name: 'Silver and red', hex: '#b4bac2', dark: '#15171b', body: '#b4bac2', accent: '#f50537', team: 'Audi' },
   { id: 'redbull', name: 'Navy, red and yellow', hex: '#3b5bdb', dark: '#d9122b', body: '#16224f', accent: '#ffc906', team: 'Red Bull' },
+  { id: 'alpine', name: 'Blue and pink', hex: '#ff87bc', dark: '#0a2a5e', body: '#0a63c9', accent: '#ff87bc', team: 'Alpine' },
+  { id: 'haas', name: 'White, red and black', hex: '#f1f3f6', dark: '#17181c', body: '#f1f3f6', accent: '#e6002b', team: 'Haas' },
+  { id: 'williams', name: 'Blue and sky blue', hex: '#64c4ff', dark: '#041e42', body: '#0b3fb5', accent: '#64c4ff', team: 'Williams' },
+  { id: 'aston', name: 'Green and lime', hex: '#1fa37c', dark: '#00352f', body: '#00665e', accent: '#cedc00', team: 'Aston Martin' },
+  { id: 'cadillac', name: 'Black and silver', hex: '#7d8794', dark: '#4a4f57', body: '#101114', accent: '#d5d9df', team: 'Cadillac' },
+  { id: 'racingbulls', name: 'White and blue', hex: '#8fb0ff', dark: '#1634cb', body: '#eef1f7', accent: '#4d7dff', team: 'Racing Bulls' },
 ];
 export const COLOR_IDS = COLORS.map((c) => c.id);
 export const colorById = (id) => COLORS.find((c) => c.id === id) || COLORS[0];
@@ -28,7 +28,7 @@ export const colorById = (id) => COLORS.find((c) => c.id === id) || COLORS[0];
 /** Paint of a car: bodywork, secondary panels and stripe colour. */
 export function livery(id) {
   const c = colorById(id);
-  return { main: c.body || c.hex, dark: c.dark, accent: c.accent || (c.id === 'white' ? '#e3122b' : '#ffffff') };
+  return { main: c.body || c.hex, dark: c.dark, accent: c.accent || '#ffffff' };
 }
 
 // Normal: a straight race. Hard: every driver must make one pit stop.

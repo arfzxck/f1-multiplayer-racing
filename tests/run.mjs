@@ -57,7 +57,7 @@ const drive = (car, seconds, inputFn) => {
   return maxImpact;
 };
 const fresh = () => {
-  const car = new Car('t', 'T', 'red', 'arrow');
+  const car = new Car('t', 'T', 'ferrari', 'arrow');
   car.place(track.gridSlot(0));
   return car;
 };
@@ -309,7 +309,7 @@ let code;
 await test('1. a player creates a room and becomes host', async () => {
   const c = makeClient(hub, 0, 0);
   clients.push(c);
-  code = await c.room.create({ name: c.name, color: 'red', design: 'arrow' });
+  code = await c.room.create({ name: c.name, color: 'ferrari', design: 'arrow' });
   await run(hub, clients, 300);
   assert.ok(isValidCode(code), `code ${code}`);
   assert.equal(c.room.players.length, 1);
@@ -318,7 +318,7 @@ await test('1. a player creates a room and becomes host', async () => {
 await test('2. a second player joins and both see the same lobby', async () => {
   const c = makeClient(hub, 1, 1800); // clock 1.8 s ahead of the host
   clients.push(c);
-  await c.room.join(code.toLowerCase(), { name: c.name, color: 'blue', design: 'viper' });
+  await c.room.join(code.toLowerCase(), { name: c.name, color: 'williams', design: 'viper' });
   await run(hub, clients, 2500);
   for (const k of clients) assert.deepEqual(k.room.players.map((p) => p.name), ['Arif', 'Amir']);
   assert.ok(!c.room.isHost && c.room.hostId === clients[0].room.id);
@@ -326,21 +326,21 @@ await test('2. a second player joins and both see the same lobby', async () => {
 });
 await test('joining an unknown room fails with a clear error', async () => {
   const c = makeClient(hub, 6);
-  await assert.rejects(() => c.room.join('ZZZZZZ', { name: 'X', color: 'red', design: 'arrow' }), (e) => e.code === 'not_found');
-  await assert.rejects(() => c.room.join('12', { name: 'X', color: 'red', design: 'arrow' }), (e) => e.code === 'bad_code');
+  await assert.rejects(() => c.room.join('ZZZZZZ', { name: 'X', color: 'ferrari', design: 'arrow' }), (e) => e.code === 'not_found');
+  await assert.rejects(() => c.room.join('12', { name: 'X', color: 'ferrari', design: 'arrow' }), (e) => e.code === 'bad_code');
 });
 await test('3. six players join; a seventh is refused', async () => {
   const skews = [0, 0, -900, 350, 5000, -4000];
   for (let i = 2; i < 6; i++) {
     const c = makeClient(hub, i, skews[i]);
     clients.push(c);
-    await c.room.join(code, { name: c.name, color: 'red', design: 'titan' }); // everyone asks for red
+    await c.room.join(code, { name: c.name, color: 'ferrari', design: 'titan' }); // everyone asks for the same colour
     await run(hub, clients, 400);
   }
   await run(hub, clients, 2500);
   for (const k of clients) assert.equal(k.room.players.length, MAX_PLAYERS);
   const seventh = makeClient(hub, 6);
-  await assert.rejects(() => seventh.room.join(code, { name: 'Zul', color: 'red', design: 'arrow' }), (e) => e.code === 'full');
+  await assert.rejects(() => seventh.room.join(code, { name: 'Zul', color: 'ferrari', design: 'arrow' }), (e) => e.code === 'full');
 });
 await test('4. every player ends up with a different car colour', async () => {
   for (const k of clients) {
@@ -348,7 +348,7 @@ await test('4. every player ends up with a different car colour', async () => {
     assert.equal(new Set(colors).size, MAX_PLAYERS, colors.join(','));
     assert.ok(colors.every((c) => COLOR_IDS.includes(c)));
   }
-  assert.equal(clients[0].room.me.color, 'red', 'the first to pick keeps it');
+  assert.equal(clients[0].room.me.color, 'ferrari', 'the first to pick keeps it');
   const taken = clients[0].room.me.color;
   assert.equal(clients[3].room.setColor(taken), false, 'cannot take a colour in use');
 });
@@ -373,7 +373,7 @@ await test('a race start carries the circuit and every car is placed on it', () 
   const t = new Track('suzuka');
   const solo = new RaceManager(t);
   solo.clock = () => T;
-  solo.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 1, 'monaco');
+  solo.startSolo({ name: 'Solo', color: 'ferrari', design: 'arrow' }, 1, 'monaco');
   assert.equal(t.id, 'monaco');
   assert.ok(t.nearest(solo.me.car.x, solo.me.car.y).dist < t.half - 15, 'car is on the Monaco grid');
   solo.abort();
@@ -515,7 +515,7 @@ await test('new host can run the next race with the remaining players', async ()
 await test('a player who joins during a race waits in the lobby and cannot interfere', async () => {
   const rest = clients.slice(1, 5);
   const late = makeClient(hub, 6);
-  await late.room.join(code, { name: 'Zul', color: 'red', design: 'arrow' });
+  await late.room.join(code, { name: 'Zul', color: 'ferrari', design: 'arrow' });
   await run(hub, [...clients, late], 1500);
   assert.equal(late.room.players.length, 5, 'joined the room');
   assert.ok(raceInProgress(late.room.players), 'sees that a race is running');
@@ -649,7 +649,7 @@ for (const def of TRACKS) {
       [p.side * p.lane, p.side * 0.5, (c) => c.near.dist <= p.outer - PHYS.CAR_RADIUS + 0.01], // into the outer wall
     ]) {
       const q = t.pointAt(t.length + p.boxDs - 10);
-      const car = new Car('w', 'W', 'red', 'arrow');
+      const car = new Car('w', 'W', 'ferrari', 'arrow');
       car.place({ x: q.x - q.ty * lat0, y: q.y + q.tx * lat0, angle: Math.atan2(q.ty, q.tx) });
       t.nearest(car.x, car.y, q.idx, car.near);
       car.hint = car.near.idx;
@@ -754,7 +754,7 @@ await test('cars pass through each other on the pit road and collide on the trac
   race.clock = () => now;
   let hits = 0;
   race.on('impact', () => hits++);
-  race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 3, 'suzuka', 'hard');
+  race.startSolo({ name: 'Solo', color: 'ferrari', design: 'arrow' }, 3, 'suzuka', 'hard');
   for (let i = 0; i < 400; i++) {
     now += TICK;
     race.update();
@@ -773,7 +773,7 @@ await test('cars pass through each other on the pit road and collide on the trac
     t.nearest(car.x, car.y, q.idx, car.near);
   };
   // A second car standing in the pit box, as another player would be.
-  const other = new Car('o', 'Other', 'blue', 'arrow');
+  const other = new Car('o', 'Other', 'williams', 'arrow');
   const entry = { isMe: false, dnf: false, lagBase: 0, car: other, near: other.near, buf: [], tracker: { crossings: 1 } };
   race.entries.set('o', entry);
   for (const [lat, expectHit] of [[p.side * p.lane, false], [0, true]]) {
@@ -843,9 +843,9 @@ console.log('VS AI');
     const hubA = new Hub();
     const two = [0, 1].map((i) => makeClient(hubA, i));
     track.load('suzuka');
-    const c = await two[0].room.create({ name: 'Arif', color: 'red', design: 'arrow' });
+    const c = await two[0].room.create({ name: 'Arif', color: 'ferrari', design: 'arrow' });
     await run(hubA, two, 300);
-    await two[1].room.join(c, { name: 'Amir', color: 'blue', design: 'viper' });
+    await two[1].room.join(c, { name: 'Amir', color: 'williams', design: 'viper' });
     await run(hubA, two, 1500);
     const grid = two[0].room.players.map((p) => ({ id: p.id, name: p.name, color: p.color, design: p.design, ai: 'pro' }));
     two[0].room.send('start', { r: 'zzzzz', laps: 1, map: 'suzuka', mode: 'normal', at: T + 5000, grid });
@@ -950,10 +950,10 @@ await test('a hard race is at least two laps', () => {
   const t = new Track('suzuka');
   const race = new RaceManager(t);
   race.clock = () => 1;
-  race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 1, 'suzuka', 'hard');
+  race.startSolo({ name: 'Solo', color: 'ferrari', design: 'arrow' }, 1, 'suzuka', 'hard');
   assert.equal(race.laps, 2);
   race.abort();
-  race.startSolo({ name: 'Solo', color: 'red', design: 'arrow' }, 1, 'suzuka', 'normal');
+  race.startSolo({ name: 'Solo', color: 'ferrari', design: 'arrow' }, 1, 'suzuka', 'normal');
   assert.equal(race.laps, 1);
 });
 await test('the bridge is a smooth ride: no steps in height, gentle gradient', () => {
@@ -988,7 +988,7 @@ await test('the new liveries are accepted like any other colour', () => {
     const code2 = await three[0].room.create({ name: 'Arif', color: 'teal', design: 'arrow', mode: 'hard' });
     await run(hub2, three, 300);
     await three[1].room.join(code2, { name: 'Amir', color: 'orange', design: 'viper' });
-    await three[2].room.join(code2, { name: 'Danish', color: 'red', design: 'titan' });
+    await three[2].room.join(code2, { name: 'Danish', color: 'ferrari', design: 'titan' });
     await run(hub2, three, 2500);
     for (const k of three) assert.equal(k.room.mode, 'hard');
     three[1].room.setMode('normal');

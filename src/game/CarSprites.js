@@ -153,7 +153,7 @@ export function drawCarShape(ctx, colorId, design) {
   ctx.beginPath();
   ctx.ellipse(0.5, 0, 5.4, 3, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = colorId === 'yellow' ? '#f4f4f4' : '#ffd21a';
+  ctx.fillStyle = '#ffd21a';
   ctx.beginPath();
   ctx.arc(-0.8, 0, 2.25, 0, Math.PI * 2);
   ctx.fill();

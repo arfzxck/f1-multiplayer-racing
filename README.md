@@ -7,7 +7,7 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 - Plain HTML, CSS and JavaScript, drawn with Three.js (WebGL) and built with Vite.
 - Hosted as a static site on GitHub Pages. There is no game server to run.
 - Multiplayer uses Supabase Realtime (Broadcast for car positions, Presence for the lobby).
-- All artwork and sound are generated in code. The sponsors are fictional. Five of the car colours carry the name of the real team they resemble (text only, no logos).
+- All artwork and sound are generated in code. The sponsors are fictional. The eleven car colours carry the name of the real team they resemble (text only, no logos).
 
 ## Controls
 

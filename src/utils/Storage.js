@@ -44,7 +44,7 @@ export function loadProfile() {
   const p = read(PROFILE_KEY);
   return {
     name: typeof p.name === 'string' ? p.name.slice(0, 14) : '',
-    color: COLOR_IDS.includes(p.color) ? p.color : 'red',
+    color: COLOR_IDS.includes(p.color) ? p.color : 'ferrari',
     design: DESIGN_IDS.includes(p.design) ? p.design : 'arrow',
   };
 }

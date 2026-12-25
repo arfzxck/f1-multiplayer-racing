@@ -469,7 +469,7 @@ export class Renderer3D {
     box(15, 5, 4.2, -11, 6.8, 0, design === 'titan' ? carbon : main); // engine cover
     box(4, 3, 3, -4, 9.2, 0, carbon); // airbox
     box(7, 1.4, 4.4, 1.5, 7.3, 0, carbon); // cockpit
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(2.3, 12, 10), new THREE.MeshLambertMaterial({ color: car.color === 'yellow' ? 0xf4f4f4 : 0xffd21a }));
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(2.3, 12, 10), new THREE.MeshLambertMaterial({ color: 0xffd21a }));
     helmet.position.set(0, 8.7, 0);
     g.add(helmet);
     box(4.6, 0.8, 21.5, 20.6, 2.2, 0, design === 'titan' ? dark : main); // front wing
