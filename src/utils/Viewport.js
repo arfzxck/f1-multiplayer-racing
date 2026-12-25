@@ -8,7 +8,7 @@ const coarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coa
 // The on-screen keyboard always opens the way the phone is held, so while a
 // text box has the cursor the page is shown upright as well.
 let writing = false;
-const isTextBox = (t) => !!t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(t.type)));
+const isTextBox = (t) => !!t && !t.readOnly && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(t.type)));
 
 export const view = {
   get rot() {

@@ -2,6 +2,7 @@ import './styles/main.css';
 import './styles/menu.css';
 import './styles/lobby.css';
 import './styles/game.css';
+import { initKeyboard } from './ui/Keyboard.js';
 import { canFullscreen, enterFullscreen, guardTouch, initViewport, isStandalone, toggleFullscreen } from './utils/Viewport.js';
 
 import { MIN_PLAYERS } from './utils/Constants.js';
@@ -43,6 +44,7 @@ app.race = new RaceManager(app.track);
 app.engine = new GameEngine($('#game'), app);
 document.body.classList.toggle('touch-ui', app.touch);
 initViewport();
+initKeyboard();
 if (app.touch) {
   guardTouch();
   if (canFullscreen() && !isStandalone()) {

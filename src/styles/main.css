@@ -151,3 +151,21 @@ input[type='range']::-moz-range-thumb { width: 18px; height: 18px; background: v
 .toggle:checked::after { left: 28px; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
+/* In-page keyboard, used when the page is turned on an upright phone. */
+.kb { position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; background: #0d0e12; border-top: 2px solid var(--red); padding: 6px calc(10px + var(--safe-r)) calc(6px + var(--safe-b)) calc(10px + var(--safe-l)); pointer-events: auto; touch-action: none; box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.55); }
+.kb-bar { display: flex; align-items: center; gap: 12px; height: 32px; }
+.kb-bar small { color: var(--dim); font-size: 10px; font-weight: 700; letter-spacing: 0.18em; }
+.kb-bar b { flex: 1; min-width: 0; font-size: 20px; white-space: pre; overflow: hidden; text-overflow: ellipsis; border-bottom: 2px solid var(--red); padding: 0 4px; line-height: 28px; }
+.kb-bar b.empty { color: var(--dim); font-weight: 400; }
+.kb-bar b:not(.empty)::after { content: ''; display: inline-block; width: 2px; height: 18px; margin-left: 2px; vertical-align: -3px; background: #fff; animation: kb-caret 1s steps(1) infinite; }
+@keyframes kb-caret { 50% { opacity: 0; } }
+.kb-row { display: flex; gap: 5px; justify-content: center; margin-top: 5px; }
+.kb button { flex: 1 1 0; max-width: 72px; height: 30px; padding: 0; background: #23252d; border: 1px solid var(--line); border-radius: 5px; color: #fff; font-weight: 700; font-size: 16px; touch-action: none; }
+.kb button.hit { background: var(--red); }
+.kb .kb-shift, .kb .kb-back { max-width: 96px; background: #15161b; }
+.kb.caps .kb-shift { background: #fff; color: #111; }
+.kb .kb-space { flex: 6 1 0; max-width: 420px; font-size: 11px; letter-spacing: 0.2em; color: var(--silver); }
+.kb-bar button { flex: 0 0 auto; width: 84px; max-width: none; background: var(--red); border-color: transparent; font-size: 13px; letter-spacing: 0.1em; }
+body.kb-open .screen { padding-bottom: 240px; }
+input.kb-target { border-color: var(--red) !important; box-shadow: 0 0 0 3px rgba(227, 18, 43, 0.18); }
