@@ -17,7 +17,7 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 | Brake, then reverse | S or Down | BRAKE |
 | Steer | A / D or Left / Right | Arrow buttons |
 | Handbrake | Space | HB |
-| Boost | Shift | Lightning button |
+| Boost | Shift | Hold GAS and push the finger upward |
 | Change camera (chase, cockpit) | C | Camera button |
 | Leave the race | Esc | X button |
 

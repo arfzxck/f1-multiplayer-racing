@@ -1,3 +1,9 @@
+import { toLocal } from '../utils/Viewport.js';
+
+// Sliding the finger this far up the screen while holding the gas turns boost on.
+const BOOST_ON = 26;
+const BOOST_OFF = 12;
+
 const KEYMAP = {
   KeyW: 'up',
   ArrowUp: 'up',
@@ -40,17 +46,26 @@ export class Input {
       this.keys[k] = false;
       this.touch[k] = false;
     }
-    document.querySelectorAll('.tbtn.on').forEach((el) => el.classList.remove('on'));
+    document.querySelectorAll('.tbtn.on, .tbtn.boosting').forEach((el) => el.classList.remove('on', 'boosting'));
   }
 
   /** Wire the on-screen buttons. Each has data-ctl="left|right|up|down|boost|handbrake". */
   bindTouch(root) {
     root.querySelectorAll('[data-ctl]').forEach((el) => {
       const name = el.dataset.ctl;
+      let startY = 0;
+      const boost = (on) => {
+        this.touch.boost = on;
+        el.classList.toggle('boosting', on);
+      };
       const set = (on) => (ev) => {
         ev.preventDefault();
         this.touch[name] = on;
         el.classList.toggle('on', on);
+        if (name === 'up') {
+          startY = toLocal(ev.clientX, ev.clientY)[1];
+          boost(false);
+        }
         if (on && el.setPointerCapture && ev.pointerId != null) {
           try {
             el.setPointerCapture(ev.pointerId);
@@ -60,6 +75,17 @@ export class Input {
         }
       };
       el.addEventListener('pointerdown', set(true));
+      // Gas pedal only: push the held finger upward to boost.
+      if (name === 'up') {
+        el.addEventListener('pointermove', (ev) => {
+          if (!this.touch.up) return;
+          const y = toLocal(ev.clientX, ev.clientY)[1];
+          if (y > startY) startY = y; // finger went lower: measure the push from there
+          const up = startY - y;
+          if (!this.touch.boost && up > BOOST_ON) boost(true);
+          else if (this.touch.boost && up < BOOST_OFF) boost(false);
+        });
+      }
       el.addEventListener('pointerup', set(false));
       el.addEventListener('pointercancel', set(false));
       el.addEventListener('lostpointercapture', set(false));

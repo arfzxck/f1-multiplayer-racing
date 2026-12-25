@@ -66,12 +66,15 @@
 .touch-left { left: calc(20px + var(--safe-l)); display: grid; grid-template-columns: auto auto; gap: 14px 18px; }
 .touch-right { right: calc(20px + var(--safe-r)); display: flex; gap: 12px; align-items: flex-end; }
 .tbtn { width: 78px; height: 78px; border-radius: 50%; background: rgba(255, 255, 255, 0.16); border: 2px solid rgba(255, 255, 255, 0.4); color: #fff; font-family: var(--display); font-size: 30px; line-height: 1; padding: 0; touch-action: none; user-select: none; -webkit-user-select: none; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
-.tbtn.nitro { grid-column: 1 / 3; justify-self: center; width: 60px; height: 60px; font-size: 24px; border-color: #5ad1ff; box-shadow: 0 0 0 4px rgba(90, 209, 255, 0.22), 0 4px 14px rgba(0, 0, 0, 0.25); }
 .tbtn.small { width: 52px; height: 52px; font-size: 13px; letter-spacing: 0.04em; }
 .pedal-btn { width: 90px; height: 124px; border-radius: 18px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px; font-size: 12px; letter-spacing: 0.1em; background: radial-gradient(circle, rgba(255, 255, 255, 0.6) 0 5px, transparent 6px) 1px 4px / 22px 22px, rgba(255, 255, 255, 0.2); }
 .pedal-btn span { background: rgba(10, 12, 16, 0.6); border-radius: 8px; padding: 3px 8px; }
 .pedal-btn.brake { width: 74px; height: 94px; border-color: rgba(255, 90, 110, 0.9); }
 .pedal-btn.gas { border-color: rgba(120, 255, 170, 0.9); }
+.pedal-btn { position: relative; }
+.pedal-btn em { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); font-style: normal; font-size: 10px; letter-spacing: 0.1em; white-space: nowrap; color: #bfeaff; background: rgba(10, 12, 16, 0.55); border-radius: 8px; padding: 3px 8px; pointer-events: none; opacity: 0.75; }
+.pedal-btn.boosting { border-color: #5ad1ff; background-color: rgba(90, 209, 255, 0.45); box-shadow: 0 0 0 5px rgba(90, 209, 255, 0.3), 0 0 26px rgba(90, 209, 255, 0.7); }
+.pedal-btn.boosting em { opacity: 1; color: #fff; background: #1f8fe0; }
 .tbtn.on { background-color: rgba(255, 255, 255, 0.42); transform: scale(0.94); }
 
 /* Phone HUD: big unboxed numbers, position top left, speed top right. */
@@ -132,8 +135,7 @@ body.touch-ui .race-banner, body.touch-ui .lights { text-shadow: none; }
 }
 @container (max-height: 460px) {
   .tbtn { width: 70px; height: 70px; }
-  .tbtn.nitro { width: 54px; height: 54px; }
-  .tbtn.small { width: 48px; height: 48px; }
+    .tbtn.small { width: 48px; height: 48px; }
   .pedal-btn { width: 84px; height: 108px; }
   .pedal-btn.brake { width: 70px; height: 84px; }
   .hud-board { width: 150px; }
