@@ -42,7 +42,8 @@ export const MODE_IDS = MODES.map((m) => m.id);
 // Extreme mode: a long race on tyres that wear out.
 export const EXTREME = {
   TYRE_LAPS: 4, // laps a set of tyres lasts
-  WORN_STEP: 0.1, // top speed lost on each lap after that: 90% on the fifth lap, 80% on the sixth, ...
+  WORN_FIRST: 0.1, // top speed lost on the first lap after that (the fifth lap runs at 90%)
+  WORN_STEP: 0.05, // and on every further lap: 85% on the sixth, 80% on the seventh, ...
   WORN_MIN: 0.1, // the car always keeps this much
   MIN_LAPS: 15,
   MAX_LAPS: 50,
@@ -50,7 +51,7 @@ export const EXTREME = {
 
 /** The number of laps a race of this mode may have, as close to `laps` as the rules allow. */
 /** Share of the top speed left on tyres that have completed `age` laps. */
-export const tyreSpeed = (age) => Math.max(EXTREME.WORN_MIN, Math.min(1, 1 - EXTREME.WORN_STEP * (age - EXTREME.TYRE_LAPS + 1)));
+export const tyreSpeed = (age) => (age < EXTREME.TYRE_LAPS ? 1 : Math.max(EXTREME.WORN_MIN, 1 - EXTREME.WORN_FIRST - EXTREME.WORN_STEP * (age - EXTREME.TYRE_LAPS)));
 
 export function fixLaps(laps, mode) {
   if (mode === 'extreme') return Number.isInteger(laps) ? Math.min(EXTREME.MAX_LAPS, Math.max(EXTREME.MIN_LAPS, laps)) : EXTREME.MIN_LAPS;

@@ -1146,12 +1146,12 @@ console.log('Extreme mode');
     assert.equal(log.race.me.car.tyreK, 1);
   });
 
-  await test('extreme: 90% of top speed on the fifth lap of a set, 80% on the sixth, 70% on the seventh; a stop restores it', () => {
-    assert.deepEqual([0, 3, 4, 5, 6, 12, 13, 40].map((a) => Math.round(tyreSpeed(a) * 100)), [100, 100, 90, 80, 70, 10, 10, 10]);
+  await test('extreme: 90% of top speed on the fifth lap of a set, 85% on the sixth, 80% on the seventh; a stop restores it', () => {
+    assert.deepEqual([0, 3, 4, 5, 6, 7, 19, 20, 21, 60].map((a) => Math.round(tyreSpeed(a) * 100)), [100, 100, 90, 85, 80, 75, 15, 10, 10, 10]);
     const log = extremeRun((r) => r.me.tracker.crossings === 7, (l) => l.stops.length && l.race.pit.phase === 'none' && l.race.me.tracker.crossings >= 9, 900);
     assert.deepEqual(log.stops, [7]);
-    assert.deepEqual(Object.entries(log.k).map(([a, k]) => a + ':' + Math.round(k * 100)), ['4:90', '5:80', '6:70'], 'laps 5, 6 and 7 on the set');
-    for (const [age, share] of [[4, 0.9], [5, 0.8], [6, 0.7]]) {
+    assert.deepEqual(Object.entries(log.k).map(([a, k]) => a + ':' + Math.round(k * 100)), ['4:90', '5:85', '6:80'], 'laps 5, 6 and 7 on the set');
+    for (const [age, share] of [[4, 0.9], [5, 0.85], [6, 0.8]]) {
       assert.ok(log.top[age] <= PHYS.VTOP_BOOST * share + 2, `lap ${age + 1}: top speed ${log.top[age].toFixed(0)}`);
       assert.ok(log.top[age] > PHYS.VTOP * share - 30, `lap ${age + 1}: still reaches ${log.top[age].toFixed(0)}`);
     }

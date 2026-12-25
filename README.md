@@ -46,7 +46,7 @@ All five are hand-drawn approximations that follow the corner sequence and overa
 In extreme mode:
 
 - The race is 15 to 50 laps, chosen on a slider (setup screen for VS AI and Practice Laps, lobby for a room).
-- A set of tyres lasts 4 laps. On a fifth lap on the same set the top speed is 90%, on a sixth 80%, and so on, 10% less each lap (never below 10%) until you pit. Wear ends at the chequered flag.
+- A set of tyres lasts 4 laps. On a fifth lap on the same set the top speed is 90%, on a sixth 85%, on a seventh 80%, and so on, 5% less each lap (never below 10%) until you pit. Wear ends at the chequered flag.
 - Every visit to the pit lane is a stop for new tyres, with the same tyre game as in hard mode, as often as you like. The stop itself is not compulsory; the speed loss is the penalty.
 - The note at the top of the screen shows which lap the tyres are on and says when to pit.
 - Computer drivers change tyres on the fourth lap of a set (some a lap earlier) and skip the stop on the final lap.
