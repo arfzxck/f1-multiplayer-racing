@@ -46,10 +46,57 @@ export class Renderer3D {
     this.skidVersion = -1;
     this._eye = new THREE.Vector3();
 
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x47603f, 1.25));
-    const sun = new THREE.DirectionalLight(0xfff4e0, 1.5);
-    sun.position.set(400, 900, 250);
-    this.scene.add(sun);
+    // Sky: a gradient behind everything, and a small sky dome that the car paint reflects.
+    const skyTex = canvasTexture(8, 256, (g) => {
+      const gr = g.createLinearGradient(0, 0, 0, 256);
+      gr.addColorStop(0, '#3f8be0');
+      gr.addColorStop(0.55, '#8ec5f2');
+      gr.addColorStop(1, '#cfe6fa');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 8, 256);
+    });
+    this.scene.background = skyTex;
+    const domeTex = canvasTexture(8, 256, (g) => {
+      const gr = g.createLinearGradient(0, 0, 0, 256);
+      gr.addColorStop(0, '#2f78d2');
+      gr.addColorStop(0.44, '#a9d3f5');
+      gr.addColorStop(0.5, '#ffffff');
+      gr.addColorStop(0.52, '#5a6068');
+      gr.addColorStop(1, '#2a2c32');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 8, 256);
+    });
+    const dome = new THREE.Scene();
+    dome.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), new THREE.MeshBasicMaterial({ map: domeTex, side: THREE.BackSide })));
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(5, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 8.6, 7.6) }));
+    glow.position.set(18, 40, 12);
+    dome.add(glow);
+    const pmrem = new THREE.PMREMGenerator(this.gl);
+    this.scene.environment = pmrem.fromScene(dome).texture;
+    this.scene.environmentIntensity = 0.75;
+    pmrem.dispose();
+    domeTex.dispose();
+
+    // Sunlight with real shadows. The shadow area is a box that travels with the car.
+    this.gl.shadowMap.enabled = true;
+    this.gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.scene.add(new THREE.HemisphereLight(0xdcecff, 0x4a5a40, 1.0));
+    const sun = new THREE.DirectionalLight(0xfff1d6, 1.9);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -300, right: 300, top: 300, bottom: -300, near: 10, far: 2600 });
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.6;
+    this.scene.add(sun, sun.target);
+    this.sun = sun;
+    this.sunDir = new THREE.Vector3(0.42, 0.82, 0.3).normalize();
+    // The road is drawn unlit, so shadows land on a see-through sheet just above it.
+    this.shadowSheet = new THREE.Mesh(new THREE.PlaneGeometry(640, 640), new THREE.ShadowMaterial({ opacity: 0.38, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -20 }));
+    this.shadowSheet.rotation.x = -Math.PI / 2;
+    this.shadowSheet.receiveShadow = true;
+    this.shadowSheet.renderOrder = 1;
+    this.scene.add(this.shadowSheet);
+    this._aimSun(0, 0, 0);
 
     this._buildEffects();
     this.setTrack(track);
@@ -76,12 +123,32 @@ export class Renderer3D {
     this._buildTrack();
     this._buildScenery();
     this._buildGantry();
+    // Everything solid throws a shadow; the unlit ground layers and the fence do not.
+    this.world.traverse((o) => {
+      if (o.isMesh && ![].concat(o.material).some((m) => m.isMeshBasicMaterial || m.isShadowMaterial)) o.castShadow = true;
+    });
     this.flyInit = false;
     this.camAngle = null;
   }
 
+  /** Centre the sunlight's shadow box on a point (the car, or the menu fly-by). */
+  _aimSun(x, h, y) {
+    this.sun.target.position.set(x, h, y);
+    this.sun.position.set(x, h, y).addScaledVector(this.sunDir, 1200);
+    this.shadowSheet.position.set(x, h + 1.05, y);
+  }
+
   setQuality(q) {
     this.quality = q;
+    // Low quality keeps the soft blob under each car instead of real shadows.
+    this.sun.castShadow = q !== 'low';
+    this.shadowSheet.visible = q !== 'low';
+    const size = q === 'high' ? 2048 : 1024;
+    if (this.sun.shadow.mapSize.x !== size) {
+      this.sun.shadow.mapSize.set(size, size);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
     this.points.visible = q !== 'low';
     this.skidMesh.visible = q !== 'low';
     this.resize();
@@ -130,6 +197,8 @@ export class Renderer3D {
     const count = to - from;
     const pos = new Float32Array(count * 18);
     const col = new Float32Array(count * 18);
+    const uv = new Float32Array(count * 12);
+    const offAt = (k, o) => (typeof o === 'function' ? o(((k % n) + n) % n) : o);
     const c = new THREE.Color();
     // Offsets and heights may be numbers or functions of the sample index.
     // Heights sit on top of the road's own height (bridges).
@@ -149,29 +218,55 @@ export class Renderer3D {
       pt(k + 1, o1, y1, pos, a + 9);
       pt(k, o2, y2, pos, a + 12);
       pt(k + 1, o2, y2, pos, a + 15);
+      // Surface texture coordinates: across the road, and along the lap
+      [[k, o1], [k, o2], [k + 1, o1], [k + 1, o1], [k, o2], [k + 1, o2]].forEach(([kk, o], v) => {
+        uv[s * 12 + v * 2] = offAt(kk, o) / 64;
+        uv[s * 12 + v * 2 + 1] = (kk * TRACK.SAMPLE_STEP) / 64;
+      });
       c.set(colorAt(k));
       for (let v = 0; v < 6; v++) c.toArray(col, a + v * 3);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     return g;
   }
 
   _buildTrack() {
     const t = this.track;
     const n = t.n;
-    const add = (geo, layer) => {
-      const m = new THREE.Mesh(geo, flat({ vertexColors: true }, layer));
+    // Grain for the asphalt and the grass, multiplied over their colours
+    const grain = (lo, patches) =>
+      canvasTexture(128, 128, (g) => {
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, 128, 128);
+        let r = 7;
+        for (let i = 0; i < 5200; i++) {
+          r = (r * 1103515245 + 12345) & 0x7fffffff;
+          const v = Math.round(255 * (lo + (1 - lo) * ((r >> 8) % 100) / 100));
+          g.fillStyle = `rgb(${v},${v},${v})`;
+          g.fillRect(r % 128, (r >> 7) % 128, 2, 2);
+        }
+        g.fillStyle = 'rgba(0,0,0,0.035)';
+        for (let i = 0; i < patches; i++) {
+          r = (r * 1103515245 + 12345) & 0x7fffffff;
+          g.fillRect(r % 128, (r >> 7) % 128, 10 + (r % 14), 4 + (r % 6));
+        }
+      }, true);
+    const asphalt = grain(0.72, 14);
+    const turf = grain(0.8, 0);
+    const add = (geo, layer, map = null) => {
+      const m = new THREE.Mesh(geo, flat(map ? { vertexColors: true, map } : { vertexColors: true }, layer));
       m.frustumCulled = false;
       this.world.add(m);
       return m;
     };
     // Run-off grass, edge lines, asphalt, rubbered racing line
-    add(this._ribbon(0, n, (i) => -t.limitIdx(i, -1), 0.2, (i) => t.limitIdx(i, 1), 0.2, () => t.theme.verge), 1);
+    add(this._ribbon(0, n, (i) => -t.limitIdx(i, -1), 0.2, (i) => t.limitIdx(i, 1), 0.2, () => t.theme.verge), 1, turf);
     add(this._ribbon(0, n, -t.half - 4, 0.4, t.half + 4, 0.4, () => 0xf0f2f5), 2);
-    add(this._ribbon(0, n, -t.half, 0.6, t.half, 0.6, (k) => (k % 2 ? 0x2b2d34 : 0x292b32)), 4);
-    add(this._ribbon(0, n, -32, 0.7, 32, 0.7, () => 0x24262c), 5);
+    add(this._ribbon(0, n, -t.half, 0.6, t.half, 0.6, () => 0x33353d), 4, asphalt);
+    add(this._ribbon(0, n, -32, 0.7, 32, 0.7, () => 0x2a2c33), 5, asphalt);
     // Kerbs on both sides of every corner
     for (const r of t.cornerRanges) {
       const stripe = (k) => (Math.floor(k / 3) % 2 ? 0xd5152f : 0xf4f4f4);
@@ -693,8 +788,11 @@ export class Renderer3D {
     tag.renderOrder = 10;
     g.add(tag);
 
+    g.traverse((o) => {
+      if (o.isMesh && !o.material.isMeshBasicMaterial) o.castShadow = true;
+    });
     this.scene.add(g);
-    return { group: g, wheels, flame, brake, tag, helmet, halo, spin: 0, z: car.z || 0, key: `${car.color}|${car.design}|${car.name}`, faded: false };
+    return { group: g, wheels, flame, brake, tag, helmet, halo, shadow, spin: 0, z: car.z || 0, key: `${car.color}|${car.design}|${car.name}`, faded: false };
   }
 
   /**
@@ -807,6 +905,7 @@ export class Renderer3D {
         w.m.rotation.z = -e.spin;
         if (w.steer) w.pivot.rotation.y = -car.steer * 0.42;
       }
+      e.shadow.visible = this.quality === 'low';
       e.flame.visible = car.boosting;
       if (car.boosting) e.flame.scale.set(0.8 + Math.random() * 0.5, 0.9 + Math.sin(time * 50) * 0.15, 1);
       e.brake.visible = car.braking;
@@ -831,7 +930,7 @@ export class Renderer3D {
       if (faded !== e.faded) {
         e.faded = faded;
         e.group.traverse((o) => {
-          if (o.isMesh && (o.material.isMeshLambertMaterial || o.material.isMeshPhongMaterial)) {
+          if (o.isMesh && (o.material.isMeshLambertMaterial || o.material.isMeshStandardMaterial)) {
             o.material.transparent = faded;
             o.material.opacity = faded ? 0.35 : 1;
           }
@@ -991,6 +1090,7 @@ export class Renderer3D {
       cam.lookAt(p.x + this.flyDir.x * 220, fh, p.y + this.flyDir.y * 220);
       cam.fov = 58;
       cam.updateProjectionMatrix();
+      this._aimSun(p.x + this.flyDir.x * 150, fh, p.y + this.flyDir.y * 150);
       this.gl.render(this.scene, cam);
       return;
     }
@@ -1008,6 +1108,7 @@ export class Renderer3D {
       const jx = (Math.random() - 0.5) * shake;
       const jy = (Math.random() - 0.5) * shake;
       const h = car.z || 0;
+      this._aimSun(car.x, h, car.y);
       const mine = o.mode === 'cockpit' ? this.cars.get(car.id) : null;
       cam.near = mine ? 0.5 : 3;
       if (!!mine !== this.insideCam) {

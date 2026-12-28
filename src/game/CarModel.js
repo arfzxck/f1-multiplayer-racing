@@ -50,14 +50,14 @@ function loft(sections, p = 2.6, seg = 14) {
 
 /** paint: { main, dark, accent } colours. design: 'arrow' | 'viper' | 'titan'. */
 export function buildCarModel(paint, design) {
-  const gloss = (color, shininess = 90) => new THREE.MeshPhongMaterial({ color, shininess, specular: 0x555555, side: THREE.DoubleSide });
+  const gloss = (color) => new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.26, side: THREE.DoubleSide });
   const main = gloss(paint.main);
   const dark = gloss(paint.dark);
   const accent = gloss(paint.accent);
-  const carbon = new THREE.MeshPhongMaterial({ color: 0x15161a, shininess: 30, specular: 0x222222, side: THREE.DoubleSide });
-  const tyre = new THREE.MeshLambertMaterial({ color: 0x0e0f12 });
-  const rim = new THREE.MeshPhongMaterial({ color: 0x2a2c33, shininess: 60, specular: 0x666666 });
-  const metal = new THREE.MeshPhongMaterial({ color: 0x9aa0ab, shininess: 80, specular: 0x888888 });
+  const carbon = new THREE.MeshStandardMaterial({ color: 0x15161a, metalness: 0.3, roughness: 0.5, side: THREE.DoubleSide });
+  const tyre = new THREE.MeshStandardMaterial({ color: 0x0e0f12, metalness: 0, roughness: 0.92 });
+  const rim = new THREE.MeshStandardMaterial({ color: 0x2a2c33, metalness: 0.8, roughness: 0.38 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x9aa0ab, metalness: 0.9, roughness: 0.3 });
 
   const g = new THREE.Group();
   const add = (geo, mat, x = 0, y = 0, z = 0) => {
@@ -160,7 +160,7 @@ export function buildCarModel(paint, design) {
   box(6.6, 0.5, 4.6, 0.4, 7.85, 0, carbon);
   box(1.6, 1.8, 4.4, -3.3, 8.7, 0, carbon); // headrest
   const helmet = add(new THREE.SphereGeometry(2.15, 16, 12), gloss(0xffd21a), -0.6, 9.1, 0);
-  const visor = new THREE.Mesh(new THREE.SphereGeometry(2.2, 12, 8, -0.9, 1.8, 1.05, 0.7), new THREE.MeshPhongMaterial({ color: 0x0a0b0e, shininess: 120, specular: 0x999999 }));
+  const visor = new THREE.Mesh(new THREE.SphereGeometry(2.2, 12, 8, -0.9, 1.8, 1.05, 0.7), new THREE.MeshStandardMaterial({ color: 0x0a0b0e, metalness: 1, roughness: 0.08 }));
   visor.rotation.y = Math.PI / 2;
   helmet.add(visor);
   const haloGeo = new THREE.TorusGeometry(3.5, 0.42, 8, 20, Math.PI);
