@@ -1022,7 +1022,7 @@ export class Renderer3D {
         cam.position.x += jx * 0.4;
         cam.position.y += jy * 0.4;
         cam.lookAt(mine.group.localToWorld(this._eye.set(120, 1, 0)));
-        cam.fov = 70 + speedN * 10;
+        cam.fov = 96 + speedN * 6; // ultra-wide, like a phone's 0.5x lens
       } else if (o.mode === 'cockpit') {
         cam.position.set(car.x + fx * 4 + jx, 13.5 + jy + h, car.y + fy * 4);
         cam.lookAt(car.x + fx * 120, 4 + h, car.y + fy * 120);
