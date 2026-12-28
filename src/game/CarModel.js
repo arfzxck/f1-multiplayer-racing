@@ -167,7 +167,7 @@ export function buildCarModel(paint, design) {
   haloGeo.rotateX(Math.PI / 2); // flat hoop, open to the rear
   haloGeo.rotateY(-Math.PI / 2);
   add(haloGeo, carbon, -1.4, 10.1, 0);
-  rod([2.1, 10.1, 0], [4.6, 7.5, 0], 0.42, carbon); // centre pillar
+  const pillar = rod([2.1, 10.1, 0], [4.6, 7.5, 0], 0.42, carbon); // centre pillar
   both((s) => rod([-1.4, 10.1, s * 3.5], [-3.6, 8.9, s * 3.6], 0.42, carbon));
   if (design === 'arrow') {
     // Centre stripe down the nose
@@ -252,5 +252,5 @@ export function buildCarModel(paint, design) {
     rod([-16.5, 3.2, s * 1.8], [-13, 3.8, s * 5.6], 0.2, carbon);
   });
 
-  return { group: g, wheels, helmet };
+  return { group: g, wheels, helmet, pillar };
 }

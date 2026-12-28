@@ -44,6 +44,7 @@ export class Renderer3D {
     this.flyDir = { x: 1, y: 0 };
     this.flyInit = false;
     this.skidVersion = -1;
+    this._eye = new THREE.Vector3();
 
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x47603f, 1.25));
     const sun = new THREE.DirectionalLight(0xfff4e0, 1.5);
@@ -648,7 +649,7 @@ export class Renderer3D {
   // --- cars ----------------------------------------------------------------
 
   _buildCar(car) {
-    const { group: g, wheels, helmet } = buildCarModel(livery(car.color), car.design);
+    const { group: g, wheels, helmet, pillar } = buildCarModel(livery(car.color), car.design);
 
     const flameGeo = new THREE.ConeGeometry(2.4, 18, 10);
     flameGeo.rotateZ(Math.PI / 2);
@@ -693,10 +694,84 @@ export class Renderer3D {
     g.add(tag);
 
     this.scene.add(g);
-    return { group: g, wheels, flame, brake, tag, helmet, spin: 0, z: car.z || 0, key: `${car.color}|${car.design}|${car.name}`, faded: false };
+    return { group: g, wheels, flame, brake, tag, helmet, pillar, spin: 0, z: car.z || 0, key: `${car.color}|${car.design}|${car.name}`, faded: false };
+  }
+
+  /**
+   * What the driver sees in front of them: a steering wheel with a display,
+   * and gloved hands. Built once and fitted to the player's car in cockpit view.
+   */
+  _cockpitRig() {
+    if (this.rig) return this.rig;
+    const carbon = new THREE.MeshPhongMaterial({ color: 0x17181d, shininess: 40, specular: 0x333333 });
+    const rubber = new THREE.MeshLambertMaterial({ color: 0x0c0d10 });
+    const glove = new THREE.MeshLambertMaterial({ color: 0xb3121f });
+    const rig = new THREE.Group();
+    rig.position.set(3.0, 8.35, 0);
+    rig.scale.setScalar(0.9);
+    rig.rotation.z = -0.3; // the top of the wheel leans away from the driver
+    const wheel = new THREE.Group();
+    rig.add(wheel);
+    const part = (geo, mat, x, y, z, to = wheel) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      to.add(m);
+      return m;
+    };
+    part(new THREE.BoxGeometry(0.45, 2.1, 4.2), carbon, 0, 0, 0);
+    part(new THREE.BoxGeometry(0.45, 0.7, 3), carbon, 0, -1.3, 0);
+    for (const s of [-1, 1]) {
+      part(new THREE.BoxGeometry(0.85, 2.7, 0.85), rubber, 0, 0, s * 2.5); // grip
+      part(new THREE.BoxGeometry(1.25, 1.7, 1.35), glove, -0.1, 0.15, s * 2.55); // hand
+      part(new THREE.BoxGeometry(1.1, 1.1, 1.1), glove, 0.9, -0.8, s * 2.9).rotation.z = 0.5; // wrist
+      part(new THREE.CylinderGeometry(0.2, 0.2, 0.2, 10), new THREE.MeshBasicMaterial({ color: s > 0 ? 0x27e36a : 0xffd21a }), -0.3, -0.55, s * 1.55).rotation.z = Math.PI / 2;
+      part(new THREE.CylinderGeometry(0.2, 0.2, 0.2, 10), new THREE.MeshBasicMaterial({ color: s > 0 ? 0xff2a44 : 0x3aa0ff }), -0.3, 0.7, s * 1.75).rotation.z = Math.PI / 2;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const screen = part(new THREE.PlaneGeometry(2.5, 1.25), new THREE.MeshBasicMaterial({ map: tex }), -0.24, 0.2, 0);
+    screen.rotation.y = -Math.PI / 2;
+    part(new THREE.BoxGeometry(3, 0.5, 0.5), carbon, 1.7, 0, 0, rig); // steering column
+    this.rig = Object.assign(rig, { wheel, tex, ctx: canvas.getContext('2d'), clock: 0 });
+    return rig;
+  }
+
+  _drawDash(car) {
+    const g = this.rig.ctx;
+    const n = clamp(car.speed / PHYS.VTOP_BOOST, 0, 1);
+    g.fillStyle = '#05060a';
+    g.fillRect(0, 0, 256, 128);
+    // Shift lights: green, then red, then blue as the speed climbs
+    for (let i = 0; i < 12; i++) {
+      g.fillStyle = i / 12 < n ? (i < 5 ? '#27e36a' : i < 9 ? '#ff2a44' : '#3aa0ff') : '#20232b';
+      g.fillRect(10 + i * 20, 8, 15, 12);
+    }
+    g.fillStyle = '#ffffff';
+    g.textBaseline = 'middle';
+    g.textAlign = 'center';
+    g.font = '700 70px "Russo One", Arial, sans-serif';
+    g.fillText(String(Math.max(1, Math.min(8, 1 + Math.floor(n * 8.4)))), 128, 74);
+    g.font = '700 30px "Titillium Web", Arial, sans-serif';
+    g.textAlign = 'left';
+    g.fillText(String(Math.round(Math.abs(car.speed) * 0.45)), 12, 58);
+    g.fillStyle = '#8b919d';
+    g.font = '700 15px "Titillium Web", Arial, sans-serif';
+    g.fillText('KM/H', 12, 84);
+    g.textAlign = 'right';
+    g.fillStyle = car.boosting ? '#5ad1ff' : '#8b919d';
+    g.fillText('BOOST', 246, 84);
+    g.fillStyle = '#1b1e26';
+    g.fillRect(176, 46, 70, 22);
+    g.fillStyle = car.boosting ? '#5ad1ff' : '#1f6dff';
+    g.fillRect(178, 48, 66 * clamp(car.boostEnergy ?? 0, 0, 1), 18);
+    this.rig.tex.needsUpdate = true;
   }
 
   _disposeCar(entry) {
+    if (this.rig && this.rig.parent === entry.group) entry.group.remove(this.rig);
     this.scene.remove(entry.group);
     entry.group.traverse((o) => {
       o.geometry?.dispose();
@@ -737,7 +812,21 @@ export class Renderer3D {
       e.brake.visible = car.braking;
       e.tag.visible = !item.isMe;
       // From the cockpit the driver's own helmet would fill the screen.
-      e.helmet.visible = !(item.isMe && mode === 'cockpit');
+      const inside = item.isMe && mode === 'cockpit';
+      e.helmet.visible = !inside;
+      // The halo's centre pillar is slimmed from inside, or it would hide the road ahead.
+      e.pillar.scale.set(inside ? 0.38 : 1, 1, inside ? 0.38 : 1);
+      if (inside) {
+        const rig = this._cockpitRig();
+        if (rig.parent !== e.group) e.group.add(rig);
+        rig.visible = true;
+        rig.wheel.rotation.x = car.steer * 0.55;
+        rig.clock -= dt;
+        if (rig.clock <= 0) {
+          rig.clock = 0.08;
+          this._drawDash(car);
+        }
+      } else if (item.isMe && this.rig) this.rig.visible = false;
       const faded = item.connected === false;
       if (faded !== e.faded) {
         e.faded = faded;
@@ -919,7 +1008,17 @@ export class Renderer3D {
       const jx = (Math.random() - 0.5) * shake;
       const jy = (Math.random() - 0.5) * shake;
       const h = car.z || 0;
-      if (o.mode === 'cockpit') {
+      const mine = o.mode === 'cockpit' ? this.cars.get(car.id) : null;
+      cam.near = mine ? 0.5 : 3;
+      if (mine) {
+        // The driver's eyes: inside the halo, looking over the steering wheel and down the nose.
+        mine.group.updateMatrixWorld();
+        cam.position.copy(mine.group.localToWorld(this._eye.set(-0.9, 9.45, 0)));
+        cam.position.x += jx * 0.4;
+        cam.position.y += jy * 0.4;
+        cam.lookAt(mine.group.localToWorld(this._eye.set(120, 2.5, 0)));
+        cam.fov = 70 + speedN * 10;
+      } else if (o.mode === 'cockpit') {
         cam.position.set(car.x + fx * 4 + jx, 13.5 + jy + h, car.y + fy * 4);
         cam.lookAt(car.x + fx * 120, 4 + h, car.y + fy * 120);
         cam.fov = 66 + speedN * 14;
