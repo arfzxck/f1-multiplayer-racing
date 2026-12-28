@@ -253,3 +253,131 @@ export function buildCarModel(paint, design) {
 
   return { group: g, wheels, helmet, halo };
 }
+
+// ---------------------------------------------------------------------------
+// Detailed car from a model file (public/models/car.dat, a packed .glb): a body and four
+// wheels named wheel_FL, wheel_FR, wheel_RL, wheel_RR, each wheel centred on
+// its axle. Loaded once; every car shares the shapes and gets its own paint.
+
+let template = null;
+let loading = null;
+
+/** Starts loading the model file; resolves to the shared shapes, or null if it is missing. */
+export function loadCarTemplate(url) {
+  if (template) return Promise.resolve(template);
+  if (!loading) {
+    loading = Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'), import('three/examples/jsm/utils/BufferGeometryUtils.js')])
+      .then(([{ GLTFLoader }, utils]) =>
+        fetch(url)
+          .then((r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.arrayBuffer();
+          })
+          .then((buf) => new GLTFLoader().parseAsync(unpack(buf), ''))
+          .then((gltf) => prepare(gltf.scene, utils)),
+      )
+      .then((t) => (template = t))
+      .catch((err) => {
+        console.warn('Car model not loaded, keeping the built-in car:', err?.message || err);
+        return null;
+      });
+  }
+  return loading;
+}
+
+/**
+ * The car model is licensed for use in this game only, so its file is kept
+ * packed rather than as a plain .glb: an 8-byte header, then the bytes mixed
+ * with a key stream.
+ */
+function unpack(buf) {
+  const src = new Uint8Array(buf);
+  if (String.fromCharCode(...src.subarray(0, 8)) !== 'F1MRCAR1') throw new Error('not a packed car file');
+  const out = new Uint8Array(src.length - 8);
+  let s = (0x9e3779b9 ^ out.length) >>> 0;
+  for (let i = 0; i < out.length; i++) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    out[i] = src[i + 8] ^ (s >>> 24);
+  }
+  return out.buffer;
+}
+
+/**
+ * Splits the body into paint, carbon and wing areas by position, and each wheel
+ * into tyre and rim, then gives the faces crisp edges.
+ */
+function prepare(scene, utils) {
+  const out = { body: null, wheels: [] };
+  scene.updateMatrixWorld(true);
+  const axles = [];
+  scene.traverse((o) => o.isMesh && o.name.startsWith('wheel_') && axles.push(o.position));
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const g = o.geometry;
+    const p = g.attributes.position;
+    const idx = g.index.array;
+    const groups = [[], [], []];
+    const isWheel = o.name.startsWith('wheel_');
+    for (let i = 0; i < idx.length; i += 3) {
+      let x = 0;
+      let y = 0;
+      let z = 0;
+      for (let k = 0; k < 3; k++) {
+        x += p.getX(idx[i + k]) / 3;
+        y += p.getY(idx[i + k]) / 3;
+        z += p.getZ(idx[i + k]) / 3;
+      }
+      let region;
+      if (isWheel) region = Math.hypot(x, y) < 2.0 ? 1 : 0; // 0 tyre, 1 rim
+      else if (axles.some((a) => Math.hypot(x - a.x, y - a.y) < 3.45 && Math.abs(z) > Math.abs(a.z) - 2.4)) region = 1; // bits of tyre left on the body
+      else if (y < 1.7) region = 1; // floor
+      else if (x > 17 && Math.abs(z) > 2.6) region = 2; // front wing
+      else if (x < -20.5 && y > 3.6) region = 2; // rear wing
+      else region = 0; // bodywork
+      groups[region].push(idx[i], idx[i + 1], idx[i + 2]);
+    }
+    const sorted = new THREE.BufferGeometry();
+    sorted.setAttribute('position', p);
+    sorted.setIndex([...groups[0], ...groups[1], ...groups[2]]);
+    let start = 0;
+    groups.forEach((gr, m) => {
+      if (gr.length) sorted.addGroup(start, gr.length, m);
+      start += gr.length;
+    });
+    const crisp = utils.toCreasedNormals(sorted, Math.PI / 5);
+    crisp.userData.shared = true;
+    if (isWheel) out.wheels.push({ name: o.name, geo: crisp, at: o.position.clone() });
+    else out.body = crisp;
+  });
+  if (!out.body || out.wheels.length !== 4) throw new Error('model file has no body and four wheels');
+  return out;
+}
+
+/** A car from the loaded model file, in the same form as buildCarModel's. */
+export function buildModelCar(paint, design) {
+  const t = template;
+  const std = (color, metalness, roughness) => new THREE.MeshStandardMaterial({ color, metalness, roughness, side: THREE.DoubleSide });
+  const main = std(paint.main, 0.45, 0.26);
+  const carbon = std(0x16171b, 0.3, 0.5);
+  const wing = design === 'titan' ? std(paint.dark, 0.45, 0.3) : design === 'arrow' ? std(paint.accent, 0.45, 0.28) : carbon;
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(t.body, [main, carbon, wing]));
+  const tyre = std(0x0f1013, 0, 0.9);
+  const rim = std(design === 'viper' ? paint.accent : 0x30333b, 0.8, 0.35);
+  const wheels = t.wheels.map((w) => {
+    const pivot = new THREE.Group();
+    pivot.position.copy(w.at);
+    const m = new THREE.Mesh(w.geo, [tyre, rim]);
+    pivot.add(m);
+    g.add(pivot);
+    return { pivot, m, r: 3.21, steer: w.name.startsWith('wheel_F') };
+  });
+  // The model's cockpit is empty: seat a driver in it.
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(1.35, 16, 12), std(0xffd21a, 0.2, 0.3));
+  helmet.position.set(1.7, 7.15, 0);
+  const visor = new THREE.Mesh(new THREE.SphereGeometry(1.38, 12, 8, -0.9, 1.8, 1.05, 0.7), std(0x0a0b0e, 1, 0.08));
+  visor.rotation.y = Math.PI / 2;
+  helmet.add(visor);
+  g.add(helmet);
+  return { group: g, wheels, helmet, halo: [], model: true };
+}

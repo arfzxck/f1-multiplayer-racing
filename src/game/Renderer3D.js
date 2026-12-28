@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { view } from '../utils/Viewport.js';
-import { buildCarModel } from './CarModel.js';
+import { buildCarModel, buildModelCar, loadCarTemplate } from './CarModel.js';
 import { inRect } from './Tracks.js';
 import { PHYS, TRACK, colorById, livery } from '../utils/Constants.js';
 import { clamp, wrapAngle } from '../utils/Helpers.js';
@@ -100,6 +100,14 @@ export class Renderer3D {
 
     this._buildEffects();
     this.setTrack(track);
+    // Swap every car over to the detailed model as soon as its file has loaded.
+    this.carModel = false;
+    loadCarTemplate(`${import.meta.env.BASE_URL}models/car.dat`).then((t) => {
+      if (!t) return;
+      this.carModel = true;
+      for (const e of this.cars.values()) this._disposeCar(e);
+      this.cars.clear();
+    });
     this.resize();
   }
 
@@ -744,15 +752,16 @@ export class Renderer3D {
   // --- cars ----------------------------------------------------------------
 
   _buildCar(car) {
-    const { group: g, wheels, helmet, halo } = buildCarModel(livery(car.color), car.design);
+    const built = this.carModel ? buildModelCar(livery(car.color), car.design) : buildCarModel(livery(car.color), car.design);
+    const { group: g, wheels, helmet, halo } = built;
 
     const flameGeo = new THREE.ConeGeometry(2.4, 18, 10);
     flameGeo.rotateZ(Math.PI / 2);
     const flame = new THREE.Mesh(flameGeo, new THREE.MeshBasicMaterial({ color: 0x7fd0ff, transparent: true, opacity: 0.85, depthWrite: false }));
-    flame.position.set(-31, 4.6, 0);
+    flame.position.set(built.model ? -28.5 : -31, built.model ? 3.4 : 4.6, 0);
     g.add(flame);
     const brake = new THREE.Mesh(new THREE.BoxGeometry(0.7, 2.6, 1.3), new THREE.MeshBasicMaterial({ color: 0xff2a2a }));
-    brake.position.set(-22.2, 4.6, 0);
+    brake.position.set(built.model ? -23.9 : -22.2, built.model ? 3.4 : 4.6, 0);
     g.add(brake);
 
     if (!this.shadowTex) {
@@ -792,7 +801,7 @@ export class Renderer3D {
       if (o.isMesh && !o.material.isMeshBasicMaterial) o.castShadow = true;
     });
     this.scene.add(g);
-    return { group: g, wheels, flame, brake, tag, helmet, halo, shadow, spin: 0, z: car.z || 0, key: `${car.color}|${car.design}|${car.name}`, faded: false };
+    return { group: g, wheels, flame, brake, tag, helmet, halo, shadow, model: !!built.model, spin: 0, z: car.z || 0, key: `${car.color}|${car.design}|${car.name}`, faded: false };
   }
 
   /**
@@ -872,7 +881,7 @@ export class Renderer3D {
     if (this.rig && this.rig.parent === entry.group) entry.group.remove(this.rig);
     this.scene.remove(entry.group);
     entry.group.traverse((o) => {
-      o.geometry?.dispose();
+      if (!o.geometry?.userData.shared) o.geometry?.dispose();
       if (o.material) {
         for (const m of [].concat(o.material)) {
           if (m.map && m.map !== this.shadowTex) m.map.dispose();
@@ -900,9 +909,9 @@ export class Renderer3D {
       // Height and pitch follow the road (bridges).
       e.group.position.set(car.x, car.z || 0, car.y);
       e.group.rotation.set(0, -car.angle, car.pitch || 0, 'YZX');
-      e.spin += (car.vf * dt) / 5.3;
+      e.spin += car.vf * dt;
       for (const w of e.wheels) {
-        w.m.rotation.z = -e.spin;
+        w.m.rotation.z = -e.spin / w.r;
         if (w.steer) w.pivot.rotation.y = -car.steer * 0.42;
       }
       e.shadow.visible = this.quality === 'low';
@@ -917,7 +926,13 @@ export class Renderer3D {
       for (const h of e.halo) h.visible = !inside;
       if (inside) {
         const rig = this._cockpitRig();
-        if (rig.parent !== e.group) e.group.add(rig);
+        if (rig.parent !== e.group) {
+          e.group.add(rig);
+          // The detailed car sits lower, with its cockpit further forward.
+          if (e.model) rig.position.set(4.0, 6.75, 0);
+          else rig.position.set(3.0, 8.95, 0);
+          rig.scale.setScalar(e.model ? 0.6 : 0.9);
+        }
         rig.visible = true;
         rig.wheel.rotation.x = car.steer * 0.55;
         rig.clock -= dt;
@@ -1119,7 +1134,7 @@ export class Renderer3D {
       if (mine) {
         // A high seat: the wheel and hands along the bottom, the nose and front tyres below a clear road.
         mine.group.updateMatrixWorld();
-        cam.position.copy(mine.group.localToWorld(this._eye.set(-1.6, 11.7, 0)));
+        cam.position.copy(mine.group.localToWorld(mine.model ? this._eye.set(0.9, 9.4, 0) : this._eye.set(-1.6, 11.7, 0)));
         cam.position.x += jx * 0.4;
         cam.position.y += jy * 0.4;
         cam.lookAt(mine.group.localToWorld(this._eye.set(120, 1, 0)));
