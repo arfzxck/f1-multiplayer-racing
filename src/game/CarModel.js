@@ -166,9 +166,8 @@ export function buildCarModel(paint, design) {
   const haloGeo = new THREE.TorusGeometry(3.5, 0.42, 8, 20, Math.PI);
   haloGeo.rotateX(Math.PI / 2); // flat hoop, open to the rear
   haloGeo.rotateY(-Math.PI / 2);
-  add(haloGeo, carbon, -1.4, 10.1, 0);
-  const pillar = rod([2.1, 10.1, 0], [4.6, 7.5, 0], 0.42, carbon); // centre pillar
-  both((s) => rod([-1.4, 10.1, s * 3.5], [-3.6, 8.9, s * 3.6], 0.42, carbon));
+  const halo = [add(haloGeo, carbon, -1.4, 10.1, 0), rod([2.1, 10.1, 0], [4.6, 7.5, 0], 0.42, carbon)]; // hoop and centre pillar
+  both((s) => halo.push(rod([-1.4, 10.1, s * 3.5], [-3.6, 8.9, s * 3.6], 0.42, carbon)));
   if (design === 'arrow') {
     // Centre stripe down the nose
     const stripe = box(17.6, 0.25, 1.5, 13.2, 5.92, 0, accent, -0.186);
@@ -252,5 +251,5 @@ export function buildCarModel(paint, design) {
     rod([-16.5, 3.2, s * 1.8], [-13, 3.8, s * 5.6], 0.2, carbon);
   });
 
-  return { group: g, wheels, helmet, pillar };
+  return { group: g, wheels, helmet, halo };
 }

@@ -649,7 +649,7 @@ export class Renderer3D {
   // --- cars ----------------------------------------------------------------
 
   _buildCar(car) {
-    const { group: g, wheels, helmet, pillar } = buildCarModel(livery(car.color), car.design);
+    const { group: g, wheels, helmet, halo } = buildCarModel(livery(car.color), car.design);
 
     const flameGeo = new THREE.ConeGeometry(2.4, 18, 10);
     flameGeo.rotateZ(Math.PI / 2);
@@ -694,7 +694,7 @@ export class Renderer3D {
     g.add(tag);
 
     this.scene.add(g);
-    return { group: g, wheels, flame, brake, tag, helmet, pillar, spin: 0, z: car.z || 0, key: `${car.color}|${car.design}|${car.name}`, faded: false };
+    return { group: g, wheels, flame, brake, tag, helmet, halo, spin: 0, z: car.z || 0, key: `${car.color}|${car.design}|${car.name}`, faded: false };
   }
 
   /**
@@ -707,7 +707,7 @@ export class Renderer3D {
     const rubber = new THREE.MeshLambertMaterial({ color: 0x0c0d10 });
     const glove = new THREE.MeshLambertMaterial({ color: 0xb3121f });
     const rig = new THREE.Group();
-    rig.position.set(3.0, 8.35, 0);
+    rig.position.set(3.0, 8.95, 0);
     rig.scale.setScalar(0.9);
     rig.rotation.z = -0.3; // the top of the wheel leans away from the driver
     const wheel = new THREE.Group();
@@ -814,8 +814,8 @@ export class Renderer3D {
       // From the cockpit the driver's own helmet would fill the screen.
       const inside = item.isMe && mode === 'cockpit';
       e.helmet.visible = !inside;
-      // The halo's centre pillar is slimmed from inside, or it would hide the road ahead.
-      e.pillar.scale.set(inside ? 0.38 : 1, 1, inside ? 0.38 : 1);
+      // From the driver's seat the halo is left out, so the road ahead is clear.
+      for (const h of e.halo) h.visible = !inside;
       if (inside) {
         const rig = this._cockpitRig();
         if (rig.parent !== e.group) e.group.add(rig);
@@ -1010,13 +1010,18 @@ export class Renderer3D {
       const h = car.z || 0;
       const mine = o.mode === 'cockpit' ? this.cars.get(car.id) : null;
       cam.near = mine ? 0.5 : 3;
+      if (!!mine !== this.insideCam) {
+        // The wheel carries its own display, so the on-screen dial steps aside.
+        this.insideCam = !!mine;
+        document.body.classList.toggle('cockpit-cam', this.insideCam);
+      }
       if (mine) {
-        // The driver's eyes: inside the halo, looking over the steering wheel and down the nose.
+        // A high seat: the wheel and hands along the bottom, the nose and front tyres below a clear road.
         mine.group.updateMatrixWorld();
-        cam.position.copy(mine.group.localToWorld(this._eye.set(-0.9, 9.45, 0)));
+        cam.position.copy(mine.group.localToWorld(this._eye.set(-1.6, 11.7, 0)));
         cam.position.x += jx * 0.4;
         cam.position.y += jy * 0.4;
-        cam.lookAt(mine.group.localToWorld(this._eye.set(120, 2.5, 0)));
+        cam.lookAt(mine.group.localToWorld(this._eye.set(120, 1, 0)));
         cam.fov = 70 + speedN * 10;
       } else if (o.mode === 'cockpit') {
         cam.position.set(car.x + fx * 4 + jx, 13.5 + jy + h, car.y + fy * 4);

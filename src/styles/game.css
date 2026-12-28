@@ -155,3 +155,5 @@ body.touch-ui .race-banner, body.touch-ui .lights { text-shadow: none; }
 .pit-note.warn { border-color: var(--red); color: #ffb3bd; }
 .pit-game { position: fixed; inset: 0; z-index: 40; touch-action: none; }
 .pit-game canvas { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+
+body.cockpit-cam:not(.touch-ui) .hud-dash { display: none; }
