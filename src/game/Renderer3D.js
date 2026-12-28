@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { view } from '../utils/Viewport.js';
+import { buildCarModel } from './CarModel.js';
 import { PHYS, TRACK, colorById, livery } from '../utils/Constants.js';
 import { clamp, wrapAngle } from '../utils/Helpers.js';
 
@@ -448,66 +449,15 @@ export class Renderer3D {
   // --- cars ----------------------------------------------------------------
 
   _buildCar(car) {
-    const paint = livery(car.color);
-    const design = car.design;
-    const main = new THREE.MeshLambertMaterial({ color: paint.main });
-    const dark = new THREE.MeshLambertMaterial({ color: paint.dark });
-    const carbon = new THREE.MeshLambertMaterial({ color: 0x17181c });
-    const accent = new THREE.MeshLambertMaterial({ color: paint.accent });
-    const tyre = new THREE.MeshLambertMaterial({ color: 0x111216 });
-    const hubMat = new THREE.MeshLambertMaterial({ color: 0x8b919d });
-    const g = new THREE.Group();
-    const box = (w, h, d, x, y, z, mat) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      m.position.set(x, y, z);
-      g.add(m);
-      return m;
-    };
-    box(40, 1.2, 13, -2, 2.4, 0, carbon); // floor
-    box(22, 4.4, 8, -4, 5, 0, main); // tub
-    box(20, 2.6, 3.6, 13, 4.2, 0, main); // nose
-    for (const z of [-6.2, 6.2]) box(14, 3.6, 4.6, -5, 4.4, z, main); // sidepods
-    box(15, 5, 4.2, -11, 6.8, 0, design === 'titan' ? carbon : main); // engine cover
-    box(4, 3, 3, -4, 9.2, 0, carbon); // airbox
-    box(7, 1.4, 4.4, 1.5, 7.3, 0, carbon); // cockpit
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(2.3, 12, 10), new THREE.MeshLambertMaterial({ color: 0xffd21a }));
-    helmet.position.set(0, 8.7, 0);
-    g.add(helmet);
-    box(4.6, 0.8, 21.5, 20.6, 2.2, 0, design === 'titan' ? dark : main); // front wing
-    for (const z of [-10.6, 10.6]) box(5.2, 2.8, 0.8, 20.6, 3, z, carbon);
-    box(4.6, 1, 18, -21, 11.6, 0, main); // rear wing
-    box(3, 0.8, 16, -21, 8, 0, dark);
-    for (const z of [-9.3, 9.3]) box(6.2, 8.4, 0.9, -21, 8.4, z, dark);
-    if (design === 'arrow') {
-      box(20, 0.3, 1.2, 13, 5.6, 0, accent);
-      box(15, 0.3, 1.2, -11, 9.4, 0, accent);
-    } else if (design === 'viper') {
-      for (const z of [-6.2, 6.2]) box(12, 0.3, 2, -5, 6.3, z, accent);
-    } else {
-      box(2.2, 2.9, 3.9, 15, 4.3, 0, accent);
-    }
-
-    const wheel = (r, w, x, z, steer) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(x, r, z);
-      const geo = new THREE.CylinderGeometry(r, r, w, 18);
-      geo.rotateX(Math.PI / 2);
-      const m = new THREE.Mesh(geo, tyre);
-      pivot.add(m);
-      const hub = new THREE.Mesh(new THREE.BoxGeometry(r * 0.7, r * 0.22, w + 0.3), hubMat);
-      m.add(hub);
-      g.add(pivot);
-      return { pivot, m, r, steer };
-    };
-    const wheels = [wheel(5.6, 5.8, -12, -8.4, false), wheel(5.6, 5.8, -12, 8.4, false), wheel(5, 4.8, 13, -8.7, true), wheel(5, 4.8, 13, 8.7, true)];
+    const { group: g, wheels, helmet } = buildCarModel(livery(car.color), car.design);
 
     const flameGeo = new THREE.ConeGeometry(2.4, 18, 10);
     flameGeo.rotateZ(Math.PI / 2);
     const flame = new THREE.Mesh(flameGeo, new THREE.MeshBasicMaterial({ color: 0x7fd0ff, transparent: true, opacity: 0.85, depthWrite: false }));
-    flame.position.set(-32, 5.5, 0);
+    flame.position.set(-31, 4.6, 0);
     g.add(flame);
-    const brake = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2, 5), new THREE.MeshBasicMaterial({ color: 0xff2a2a }));
-    brake.position.set(-23.6, 6, 0);
+    const brake = new THREE.Mesh(new THREE.BoxGeometry(0.7, 2.6, 1.3), new THREE.MeshBasicMaterial({ color: 0xff2a2a }));
+    brake.position.set(-22.2, 4.6, 0);
     g.add(brake);
 
     if (!this.shadowTex) {
@@ -593,7 +543,7 @@ export class Renderer3D {
       if (faded !== e.faded) {
         e.faded = faded;
         e.group.traverse((o) => {
-          if (o.isMesh && o.material.isMeshLambertMaterial) {
+          if (o.isMesh && (o.material.isMeshLambertMaterial || o.material.isMeshPhongMaterial)) {
             o.material.transparent = faded;
             o.material.opacity = faded ? 0.35 : 1;
           }
