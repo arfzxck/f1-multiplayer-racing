@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { view } from '../utils/Viewport.js';
 import { buildCarModel } from './CarModel.js';
+import { inRect } from './Tracks.js';
 import { PHYS, TRACK, colorById, livery } from '../utils/Constants.js';
 import { clamp, wrapAngle } from '../utils/Helpers.js';
 
@@ -177,15 +178,71 @@ export class Renderer3D {
       add(this._ribbon(r.start - 5, r.end + 5, -t.half, 0.9, -t.half - 16, 1.6, stripe), 3);
     }
     // Barriers: striped walls on both sides
-    const wall = (k) => (Math.floor(k / 5) % 2 ? 0xc8102e : 0xe6e9ee);
-    const cap = () => 0x9aa1ad;
+    // Barriers: concrete blocks along the straights, red and white impact
+    // barriers around the corners, and a catch fence on posts above both.
+    const bend = new Uint8Array(n);
+    for (const r of t.cornerRanges) for (let k = r.start - 8; k <= r.end + 8; k++) bend[((k % n) + n) % n] = 1;
+    const wall = (k) => {
+      const i = ((k % n) + n) % n;
+      if (bend[i]) return Math.floor(k / 3) % 2 ? 0xc8102e : 0xeef0f3;
+      return k % 4 === 0 ? 0x8f949d : 0xb4b9c2; // a joint between blocks
+    };
+    const foot = (k) => (bend[((k % n) + n) % n] ? 0x23252b : 0x9aa0aa);
+    const cap = () => 0x8b919c;
+    const mesh = canvasTexture(64, 64, (c) => {
+      c.clearRect(0, 0, 64, 64);
+      c.strokeStyle = 'rgba(205,210,220,0.85)';
+      c.lineWidth = 1.6;
+      for (let d = -64; d <= 64; d += 16) {
+        c.beginPath();
+        c.moveTo(d, 0);
+        c.lineTo(d + 64, 64);
+        c.moveTo(d + 64, 0);
+        c.lineTo(d, 64);
+        c.stroke();
+      }
+      c.fillStyle = 'rgba(150,156,168,1)';
+      c.fillRect(0, 0, 64, 4); // top cable
+      c.fillRect(0, 30, 64, 2);
+    }, true);
+    const fenceMat = new THREE.MeshBasicMaterial({ map: mesh, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+    const tun = t.tunnel;
+    const inTunnel = (i) => !!tun && (tun.from <= tun.to ? i >= tun.from && i <= tun.to : i >= tun.from || i <= tun.to);
+    const posts = [];
     for (const side of [-1, 1]) {
       const o = (i) => side * t.limitIdx(i, side);
       const o7 = (i) => side * (t.limitIdx(i, side) + 7);
-      add(this._ribbon(0, n, o, 0, o, 18, wall), 0);
+      add(this._ribbon(0, n, o, 0, o, 4, foot), 0);
+      add(this._ribbon(0, n, o, 4, o, 18, wall), 0);
       add(this._ribbon(0, n, o, 18, o7, 18, cap), 0);
       add(this._ribbon(0, n, o7, 18, o7, 0, cap), 0);
+      // Fence panels, with a post every eighth sample
+      const pos = [];
+      const uv = [];
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        if (inTunnel(i) || inTunnel(j)) continue;
+        const a = [t.px[i] - t.ty[i] * (o(i) + side * 3.5), t.hgt[i], t.py[i] + t.tx[i] * (o(i) + side * 3.5)];
+        const b = [t.px[j] - t.ty[j] * (o(j) + side * 3.5), t.hgt[j], t.py[j] + t.tx[j] * (o(j) + side * 3.5)];
+        const u0 = i * 0.3;
+        const u1 = u0 + 0.3;
+        pos.push(a[0], a[1] + 18, a[2], b[0], b[1] + 18, b[2], a[0], a[1] + 52, a[2], a[0], a[1] + 52, a[2], b[0], b[1] + 18, b[2], b[0], b[1] + 52, b[2]);
+        uv.push(u0, 0, u1, 0, u0, 1, u0, 1, u1, 0, u1, 1);
+        if (i % 8 === 0) posts.push(a);
+      }
+      const fg = new THREE.BufferGeometry();
+      fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      fg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      const fence = new THREE.Mesh(fg, fenceMat);
+      fence.frustumCulled = false;
+      fence.renderOrder = 2;
+      this.world.add(fence);
     }
+    const postMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, 38, 1.6), new THREE.MeshLambertMaterial({ color: 0x7d838f }), posts.length);
+    const pm = new THREE.Matrix4();
+    posts.forEach((a, i) => postMesh.setMatrixAt(i, pm.makeTranslation(a[0], a[1] + 35, a[2])));
+    postMesh.frustumCulled = false;
+    this.world.add(postMesh);
     // Pit road: leaves the track before the start straight, runs behind the pit wall
     // and rejoins after the line.
     if (t.pit) {
@@ -329,35 +386,131 @@ export class Renderer3D {
 
   _buildScenery() {
     const t = this.track;
-    const crowd = canvasTexture(256, 64, (g) => {
-      g.fillStyle = '#4a4e59';
-      g.fillRect(0, 0, 256, 64);
-      const cols = ['#e3122b', '#f1f3f6', '#ffd21a', '#1f6dff', '#19c463', '#9a4dff', '#ff8a3d'];
+    // Crowd: rows of seated people, a shirt and a head each
+    const crowd = canvasTexture(256, 128, (g) => {
+      g.fillStyle = '#3a3d47';
+      g.fillRect(0, 0, 256, 128);
+      const shirts = ['#e3122b', '#f1f3f6', '#ffd21a', '#1f6dff', '#19c463', '#ff8a3d', '#0f1014', '#00a19b', '#c8102e', '#ffffff'];
+      const skin = ['#f0c8a0', '#d9a577', '#a8704a', '#f4d7b8'];
       let k = 0;
-      for (let y = 6; y < 60; y += 9) {
-        for (let x = 4; x < 252; x += 8) {
-          g.fillStyle = cols[(k * 7 + x * 3 + y * 5) % cols.length];
-          g.fillRect(x, y, 5, 5);
-          k++;
+      for (let y = 4; y < 128; y += 16) {
+        g.fillStyle = '#2a2c34';
+        g.fillRect(0, y + 11, 256, 3); // the step behind each row
+        for (let x = (y / 16) % 2 ? 2 : 6; x < 252; x += 8) {
+          k = (k * 31 + x * 7 + y * 13 + 5) % 997;
+          if (k % 11 === 0) continue; // an empty seat
+          g.fillStyle = shirts[k % shirts.length];
+          g.fillRect(x, y + 4, 6, 7);
+          g.fillStyle = skin[k % skin.length];
+          g.beginPath();
+          g.arc(x + 3, y + 2.5, 2.4, 0, Math.PI * 2);
+          g.fill();
         }
       }
     }, true);
-    const roof = new THREE.MeshLambertMaterial({ color: 0x1c1d22 });
+    const concrete = new THREE.MeshLambertMaterial({ color: 0xa9aeb8 });
+    const steel = new THREE.MeshLambertMaterial({ color: 0x2a2c33 });
+    const roofMat = new THREE.MeshLambertMaterial({ color: 0xe9ecf1, side: THREE.DoubleSide });
+    const fascia = new THREE.MeshLambertMaterial({ color: 0xc8102e });
+    const near = {};
     for (const s of t.grandstands) {
-      const side = new THREE.MeshBasicMaterial({ map: crowd.clone() });
-      side.map.repeat.set(Math.max(1, Math.round(Math.max(s.w, s.h) / 260)), 1);
-      const box = new THREE.Mesh(new THREE.BoxGeometry(s.w, 90, s.h), [side, side, roof, roof, side, side]);
-      box.position.set(s.x + s.w / 2, 45, s.y + s.h / 2);
-      box.rotation.y = -(s.rot || 0);
-      this.world.add(box);
+      // Local frame: L along the stand, D from the front row to the back wall.
+      const long = s.w >= s.h;
+      const L = long ? s.w : s.h;
+      const D = long ? s.h : s.w;
+      const g = new THREE.Group();
+      const cx = s.x + s.w / 2;
+      const cy = s.y + s.h / 2;
+      g.position.set(cx, 0, cy);
+      const rot = (s.rot || 0) + (long ? 0 : Math.PI / 2);
+      // The seats face the nearest piece of track.
+      t.nearest(cx, cy, -1, near);
+      const tx = t.px[near.idx] - cx;
+      const ty = t.py[near.idx] - cy;
+      const faceZ = -tx * Math.sin(rot) + ty * Math.cos(rot) >= 0 ? 1 : -1;
+      g.rotation.y = -rot + (faceZ > 0 ? 0 : Math.PI);
+      const H0 = 10;
+      const H1 = 74;
+      // Seating bank: a slope with the crowd on it, closed in below and behind
+      const side = new THREE.Shape();
+      side.moveTo(D / 2, 0);
+      side.lineTo(D / 2, H0);
+      side.lineTo(-D / 2 + 6, H1);
+      side.lineTo(-D / 2, H1);
+      side.lineTo(-D / 2, 0);
+      const bank = new THREE.ExtrudeGeometry(side, { depth: L, bevelEnabled: false });
+      bank.rotateY(-Math.PI / 2); // shape x becomes z (depth), extrusion runs along -x
+      bank.translate(L / 2, 0, 0);
+      g.add(new THREE.Mesh(bank, concrete));
+      const slope = Math.hypot(D - 6, H1 - H0);
+      const seatMat = new THREE.MeshBasicMaterial({ map: crowd.clone() });
+      seatMat.map.repeat.set(Math.max(1, Math.round(L / 150)), 1);
+      const seats = new THREE.Mesh(new THREE.PlaneGeometry(L - 4, slope - 2), seatMat);
+      seats.rotation.x = -(Math.PI / 2 - Math.atan2(H1 - H0, D - 6));
+      seats.position.set(0, (H0 + H1) / 2 + 0.6, 3 + 0.4);
+      g.add(seats);
+      // Front board in the track colours, roof on steel columns
+      const board = new THREE.Mesh(new THREE.BoxGeometry(L, 3, 1.2), fascia);
+      board.position.set(0, H0 + 0.5, D / 2 + 0.2);
+      g.add(board);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(L + 10, 2.4, D * 0.95), roofMat);
+      roof.position.set(0, H1 + 26, -D * 0.08);
+      roof.rotation.x = 0.1;
+      g.add(roof);
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(L + 10, 5, 1.4), fascia);
+      edge.position.set(0, H1 + 21.5, D * 0.4);
+      g.add(edge);
+      for (let x = -L / 2 + 4; x <= L / 2 - 3; x += (L - 8) / Math.max(2, Math.round(L / 140))) {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(2.4, 32, 2.4), steel);
+        col.position.set(x, H1 + 15, -D / 2 + 3);
+        g.add(col);
+      }
+      this.world.add(g);
       const label = this._label(s.label, 300);
-      label.position.set(s.x + s.w / 2, 125, s.y + s.h / 2);
+      label.position.set(cx, 138, cy);
       this.world.add(label);
     }
+    // Buildings: the pit building has a row of garages under a glass upper floor
+    const garages = canvasTexture(256, 128, (g) => {
+      g.fillStyle = '#d6dae0';
+      g.fillRect(0, 0, 256, 128);
+      g.fillStyle = '#16304a';
+      g.fillRect(0, 10, 256, 40); // upper-floor glass
+      g.fillStyle = 'rgba(160,200,235,0.35)';
+      for (let x = 0; x < 256; x += 16) g.fillRect(x + 1, 12, 13, 36);
+      const teams = ['#00a19b', '#ff8000', '#e8002d', '#3671c6', '#f6f7f9', '#0b6b5d', '#ff87bc', '#1b3fa0'];
+      for (let i = 0; i < 4; i++) {
+        const x = i * 64;
+        g.fillStyle = '#101116';
+        g.fillRect(x + 6, 66, 52, 62); // garage opening
+        g.fillStyle = teams[i % teams.length];
+        g.fillRect(x + 6, 58, 52, 8);
+        g.fillStyle = '#2b2e36';
+        g.fillRect(x + 10, 100, 44, 28);
+      }
+    }, true);
+    const windows = canvasTexture(128, 128, (g) => {
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, 128, 128);
+      for (let y = 10; y < 120; y += 30) {
+        for (let x = 8; x < 120; x += 30) {
+          g.fillStyle = '#31465c';
+          g.fillRect(x, y, 18, 20);
+          g.fillStyle = 'rgba(190,220,245,0.5)';
+          g.fillRect(x, y, 18, 7);
+        }
+      }
+    }, true);
     for (const b of t.buildings) {
       const pit = b.kind === 'pit';
       const tall = b.tall || (pit ? 46 : 70);
-      const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, tall, b.h), new THREE.MeshLambertMaterial({ color: b.color || (pit ? 0xc9ced6 : 0xb7bcc6) }));
+      const plain = new THREE.MeshLambertMaterial({ color: b.color || (pit ? 0xc9ced6 : 0xb7bcc6) });
+      const skin = (len) => {
+        const m = new THREE.MeshLambertMaterial({ color: pit ? 0xffffff : b.color || 0xc3c8d1, map: (pit ? garages : windows).clone() });
+        m.map.repeat.set(Math.max(1, Math.round(len / (pit ? 260 : 90))), pit ? 1 : Math.max(1, Math.round(tall / 60)));
+        return m;
+      };
+      const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, tall, b.h), [skin(b.h), skin(b.h), plain, plain, skin(b.w), skin(b.w)]);
       body.position.set(b.x + b.w / 2, tall / 2, b.y + b.h / 2);
       body.rotation.y = -(b.rot || 0);
       this.world.add(body);
@@ -365,6 +518,19 @@ export class Renderer3D {
       band.position.set(b.x + b.w / 2, tall - 2, b.y + b.h / 2);
       band.rotation.y = -(b.rot || 0);
       this.world.add(band);
+      if (pit) {
+        // Flat roof that overhangs the pit road, and a control tower at one end
+        const top = new THREE.Mesh(new THREE.BoxGeometry(b.w + 16, 2.5, b.h + 44), new THREE.MeshLambertMaterial({ color: 0xeef0f3 }));
+        top.position.copy(band.position).setY(tall + 3);
+        top.rotation.y = band.rotation.y;
+        this.world.add(top);
+        const c = Math.cos(b.rot || 0);
+        const sn = Math.sin(b.rot || 0);
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(70, 34, Math.min(70, b.h)), new THREE.MeshLambertMaterial({ color: 0x9fc4e4 }));
+        tower.position.set(b.x + b.w / 2 + (b.w / 2 - 50) * c, tall + 21, b.y + b.h / 2 + (b.w / 2 - 50) * sn);
+        tower.rotation.y = band.rotation.y;
+        this.world.add(tower);
+      }
     }
     // Lakes, harbour and sea
     const blue = flat({ color: 0x2a7fc4 }, 2);
@@ -395,6 +561,39 @@ export class Renderer3D {
       for (const side of [-1, 1]) shell(this._ribbon(from, to, side * (t.limit + 1), 18, side * (t.limit + 1), H, () => 0x4a4d56), 0xffffff);
       shell(this._ribbon(from, to, -t.limit - 1, H, t.limit + 1, H, lit), 0xffffff);
       shell(this._ribbon(from, to, -t.limit - 9, H + 6, t.limit + 9, H + 6, () => 0x7d8088), 0xffffff);
+    }
+    // Marshal posts: an orange hut behind the barrier every so often, with a
+    // marshal and a flag board, kept clear of the pits, tunnel and bridge.
+    const orange = new THREE.MeshLambertMaterial({ color: 0xff7a1a });
+    const white = new THREE.MeshLambertMaterial({ color: 0xf2f4f7 });
+    const flagGreen = new THREE.MeshBasicMaterial({ color: 0x1fd15a });
+    const tunR = t.tunnel;
+    const every = Math.round(1500 / TRACK.SAMPLE_STEP);
+    const rects = [...t.grandstands, ...t.buildings, ...t.water];
+    let postNo = 0;
+    for (let i = Math.round(every / 2); i < t.n; i += every) {
+      const side = postNo++ % 2 ? 1 : -1;
+      if (t.limitIdx(i, side) !== t.limit || t.hgt[i] > 0.5) continue;
+      if (tunR && (tunR.from <= tunR.to ? i >= tunR.from - 6 && i <= tunR.to + 6 : i >= tunR.from - 6 || i <= tunR.to + 6)) continue;
+      const off = side * (t.limit + 26);
+      const x = t.px[i] - t.ty[i] * off;
+      const y = t.py[i] + t.tx[i] * off;
+      if (t.nearest(x, y, -1, near).dist < t.limit + 18 || rects.some((r) => inRect(x, y, r, 24))) continue;
+      const g = new THREE.Group();
+      g.position.set(x, 0, y);
+      g.rotation.y = -Math.atan2(t.ty[i], t.tx[i]);
+      const part = (geo, mat, px, py, pz) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(px, py, pz);
+        g.add(m);
+      };
+      part(new THREE.BoxGeometry(26, 20, 16), white, 0, 10, 0); // raised platform
+      part(new THREE.BoxGeometry(16, 16, 12), orange, -3, 28, 0); // hut
+      part(new THREE.BoxGeometry(20, 1.6, 16), white, -3, 37, 0); // roof
+      part(new THREE.CylinderGeometry(1.6, 1.6, 9, 8), orange, 9, 24.5, -side * 3); // marshal
+      part(new THREE.SphereGeometry(1.7, 8, 6), new THREE.MeshLambertMaterial({ color: 0xf0c8a0 }), 9, 30.6, -side * 3);
+      part(new THREE.BoxGeometry(7, 5, 0.6), flagGreen, 9, 34, -side * 7.5); // light panel facing the road
+      this.world.add(g);
     }
     // Trees: two instanced meshes (trunks and crowns)
     const count = t.trees.length;
