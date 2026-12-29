@@ -30,7 +30,7 @@ import { GhostPlayer, loadGhost, makeGhost, saveGhost } from './game/Ghost.js';
 import { initRecords } from './ui/RecordsScreen.js';
 import { initSeason } from './ui/SeasonScreen.js';
 import { addResult, loadSeason, nextRound, pointsFor, saveSeason, standings as seasonTable } from './multiplayer/Season.js';
-import { localBoard, makeRecord, saveLocal, sendRecord } from './multiplayer/Records.js';
+import { lapTrace, localBoard, makeRecord, saveLocal, sendRecord } from './multiplayer/Records.js';
 
 const params = new URLSearchParams(location.search);
 const localMode = params.get('local') === '1';
@@ -478,7 +478,12 @@ function recordLap(ms) {
   if (saveLocal(rec) === 1 && best) toast(`New personal best on ${app.track.name}: ${formatTime(rec.lap_ms)}`, 'good');
   if (rec.lap_ms < sessionBest) {
     sessionBest = rec.lap_ms;
-    if (app.backend === 'supabase') getSupabase().then((sb) => sendRecord(sb, rec));
+    if (app.backend === 'supabase') {
+      // The path of the lap goes with it, for the leaderboard's check.
+      const ct = race.me.tracker.crossTimes;
+      const g = ct.length >= 2 ? makeGhost(race.recorder, app.track, ct[ct.length - 2], ct[ct.length - 1], 'day') : null;
+      getSupabase().then((sb) => sendRecord(sb, rec, lapTrace(g)));
+    }
   }
 }
 race.on('rain', () => hud.banner('Rain!', 'The track is getting wet: less grip, brake earlier', 3500, true));

@@ -157,7 +157,23 @@ Menu → **Records**: the lap records for each circuit, in all conditions, dry (
 - **Your best laps** (right): every lap you complete, in a race or in Practice Laps, is kept in this browser, the best ten per circuit. A new best shows a message during the race.
 - **Online leaderboard** (left): the best lap of each driver, top 20 per circuit, with the conditions, the driving assist used and the date. Your laps are sent when they beat your best of the session. It needs the `lap_records` table in Supabase: run [`supabase/schema.sql`](supabase/schema.sql) once in the Supabase SQL Editor (it is safe to run again; it only adds what is missing). Until then the Records screen says the online board is not set up, and everything else works the same.
 
-A lap faster than a car could possibly go (flat out on boost the whole way) is refused by the game, and the table only accepts sensible values. The site uses the public key, though, so the board is a casual record, not proof: someone determined could post a made-up time.
+A lap faster than a car could possibly go (flat out on boost the whole way) is refused by the game, and the table only accepts sensible values. On its own that is a casual record: the site uses the public key, so someone determined could post a made-up time. The optional step below makes that much harder.
+
+### Harder-to-cheat leaderboard (optional)
+
+Every lap the game sends goes with the path the car drove (ten points a second, about 5 KB). A Supabase Edge Function, [`supabase/functions/submit-lap`](supabase/functions/submit-lap/), checks it on Supabase's servers before storing the lap. The path must start and end at the line and take as long as the lap time says, stay inside the barriers (the pit road counts), pass every part of the circuit in order, never move faster than the car's top speed, and corner and accelerate within the car's grip and engine for 95% of the lap. The check is in [`validate.js`](supabase/functions/submit-lap/validate.js); the game's tests run it on real laps of every circuit and on doctored ones (a quicker time on a real path, a path squeezed into less time, shortcuts, teleports, driving off through the scenery, backwards laps). One name can add at most 30 laps an hour. The function writes to the table with the service key that Supabase gives it on their servers: that key is never in this repository or in the website.
+
+What is left: a fake path made up to obey all of those rules would still get through. It shows that a lap could have been driven with this car, not that it was.
+
+To switch it on (once; you need Node.js, and the project ref is the part before `.supabase.co` in your Supabase URL):
+
+```bash
+cd ~/Downloads/f1-multiplayer-racing
+npx supabase login
+npx supabase functions deploy submit-lap --no-verify-jwt --project-ref enmizwrimwzdixrvbefj
+```
+
+`--no-verify-jwt` is needed because the game uses Supabase's new publishable key, which is not a JWT; the function checks every lap itself. Drive a lap in the live game and check that it appears on the Records screen. Then run [`supabase/lap-records-lock.sql`](supabase/lap-records-lock.sql) in the SQL Editor: from then on the website cannot add laps to the table directly, only the function can. Until the function is deployed the game keeps adding laps directly, as before. After changing a circuit, run `npm run export-tracks` and deploy the function again (a test fails if you forget).
 
 ## Corner names, quick chat and replays
 
@@ -250,7 +266,7 @@ What it does not prevent:
 - A player who modifies their own game can drive with altered physics that stay within plausible speeds (for example more grip). Other clients cannot tell.
 - Anyone who knows a room code can join that room while it has free seats. Codes are random, and a room holds 6 players.
 - Someone could flood a room with messages to disrupt it. Supabase rate limits apply, but there is no moderation.
-- The optional database tables (rooms, race results, lap records) accept inserts from anyone, within the size and format limits in `schema.sql`. Treat saved results and lap records as a casual record, not as proof.
+- The optional database tables for rooms and race results accept inserts from anyone, within the size and format limits in `schema.sql`. Treat saved results as a casual record, not as proof. Lap records do the same until the `submit-lap` function is deployed and the table locked (see Lap records); after that a lap needs a believable path, though a carefully made-up one could still pass.
 
 For a game between friends this is a reasonable level. Ranked or prize play would need a server that simulates the race itself.
 

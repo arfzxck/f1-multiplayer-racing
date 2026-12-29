@@ -739,6 +739,11 @@ function soloRace(map, mode, laps, wants = () => true, maxSeconds = 400) {
   return log;
 }
 
+const { checkLap } = await import('../supabase/functions/submit-lap/validate.js');
+const { trackData, allTracks } = await import('../scripts/export-tracks.mjs');
+const { makeGhost } = await import('../src/game/Ghost.js');
+const { lapTrace } = await import('../src/multiplayer/Records.js');
+const lapsChecked = [];
 for (const def of TRACKS) {
   await test(`${def.name}: a driver who steers into the pits is held to the speed limit, stopped in the box and finishes`, () => {
     const log = soloRace(def.id, 'hard', 2, (race) => race.me.tracker.crossings === 1);
@@ -750,6 +755,16 @@ for (const def of TRACKS) {
     assert.ok(log.fastest <= PIT.SPEED + 6, `speed limit held (${log.fastest.toFixed(0)})`);
     assert.equal(log.impacts, 0, 'no wall hit on the way through');
     console.log(`       (${def.name}: 2 laps with a stop ${(log.finished.time / 1000).toFixed(2)}s)`);
+    // The online leaderboard's check accepts both real laps, the one with the stop included.
+    const ct = log.race.me.tracker.crossTimes;
+    const data = { [def.id]: trackData(log.track) };
+    for (let k = 1; k < ct.length; k++) {
+      const ms = Math.round(ct[k] - ct[k - 1]);
+      const trace = lapTrace(makeGhost(log.race.recorder, log.track, ct[k - 1], ct[k], 'day'));
+      const res = checkLap({ track: def.id, name: 'Test', lap_ms: ms, weather: 'day', assist: 'off', trace }, data);
+      assert.ok(res.ok, `lap ${k}: ${res.reason}`);
+      if (k === 2) lapsChecked.push({ id: def.id, ms, trace, data });
+    }
   });
 }
 await test('normal mode: no pit stop is asked for or made', () => {
@@ -1482,11 +1497,33 @@ console.log('Lap records');
     assert.deepEqual(ok.calls.slice(0, 3), [['from', 'lap_records'], ['eq', 'track', 'suzuka'], ['eq', 'weather', 'rain']]);
     const missing = fake({ data: null, error: { code: 'PGRST205', message: "Could not find the table 'public.lap_records' in the schema cache" } });
     assert.deepEqual(await R.fetchBoard(missing, 'suzuka'), { error: 'missing' });
-    assert.equal(await R.sendRecord(missing, { track: 'suzuka' }), false);
+    assert.equal(await R.sendRecord(missing, { track: 'suzuka' }), 'failed');
     assert.deepEqual(await R.fetchBoard(null, 'suzuka'), { error: 'offline' });
     const ins = fake({ error: null });
-    assert.equal(await R.sendRecord(ins, { track: 'suzuka', lap_ms: 26000 }), true);
+    assert.equal(await R.sendRecord(ins, { track: 'suzuka', lap_ms: 26000 }), 'stored');
     assert.deepEqual(ins.calls.at(-1), ['insert', { track: 'suzuka', lap_ms: 26000 }]);
+    // With a path: to the Edge Function. Not deployed (404): straight into the table instead.
+    const withFn = (status) => {
+      const f = fake({ error: null });
+      f.functions = {
+        invoke: async (name, o) => {
+          f.calls.push(['invoke', name, Object.keys(o.body).sort().join(',')]);
+          if (!status) return { data: { ok: true }, error: null };
+          return { data: null, error: { context: { status, json: async () => ({ reason: 'the car jumps' }) } } };
+        },
+      };
+      return f;
+    };
+    const rec = { track: 'suzuka', lap_ms: 26000 };
+    const a = withFn(0);
+    assert.equal(await R.sendRecord(a, rec, [0, 1, 2]), 'stored');
+    assert.deepEqual(a.calls, [['invoke', 'submit-lap', 'lap_ms,trace,track']], 'checked, not inserted by the browser');
+    const b = withFn(404);
+    assert.equal(await R.sendRecord(b, rec, [0, 1, 2]), 'stored');
+    assert.deepEqual(b.calls.at(-1), ['insert', rec], 'no function yet: the table');
+    const c = withFn(422);
+    assert.equal(await R.sendRecord(c, rec, [0, 1, 2]), 'refused');
+    assert.ok(!c.calls.some((x) => x[0] === 'insert'), 'a refused lap is not slipped into the table');
   });
   await test('records: every circuit id fits the table\'s format, and a real lap passes the speed check', () => {
     for (const def of TRACKS) {
@@ -1891,6 +1928,64 @@ console.log('Season');
       if (d.id !== 'solo') assert.equal(e.car.name, d.name);
       if (d.id !== 'solo') assert.equal(e.ai.cfg.id, 'expert');
     }
+  });
+}
+
+console.log('Harder-to-cheat leaderboard');
+{
+  const fs = await import('node:fs');
+  await test('leaderboard check: the track file sent to Supabase matches the circuits in the game', () => {
+    const file = JSON.parse(fs.readFileSync(new URL('../supabase/functions/submit-lap/tracks.json', import.meta.url), 'utf8'));
+    assert.deepEqual(file, allTracks(), 'run npm run export-tracks after changing a circuit');
+  });
+  await test('leaderboard check: made-up and doctored laps are refused', () => {
+    const lap = lapsChecked.find((l) => l.id === 'monaco') || lapsChecked[0];
+    const base = { track: lap.id, name: 'Cheat', lap_ms: lap.ms, weather: 'day', assist: 'off', trace: lap.trace };
+    const check = (o) => checkLap({ ...base, ...o }, lap.data);
+    assert.ok(check({}).ok, 'the real lap');
+    assert.equal(check({}).row.name, 'Cheat');
+    const f = lap.trace;
+    const n = f.length / 3;
+    const why = (o) => check(o).reason;
+    // A quicker time on the real path: the path no longer matches the time.
+    assert.equal(why({ lap_ms: lap.ms - 2000 }), 'path does not match the lap time');
+    // The same path squeezed into less time: through the corners faster than the grip allows.
+    const fast = f.map((v, i) => (i % 3 === 0 ? v * 0.75 : v));
+    assert.equal(why({ trace: fast, lap_ms: Math.round(fast.at(-3)) }), 'corners faster than the car can');
+    // A teleport: four seconds of the lap skipped while the clock runs on.
+    const k = Math.floor(n / 2);
+    const jump = [];
+    for (let i = 0; i < n - 40; i++) jump.push(f[i * 3], f[(i < k ? i : i + 40) * 3 + 1], f[(i < k ? i : i + 40) * 3 + 2]);
+    assert.equal(why({ trace: jump, lap_ms: Math.round(jump.at(-3)) }), 'the car jumps');
+    // A shortcut: half the points left out (the gap is covered by a jump).
+    const cut = [...f.slice(0, Math.floor(n * 0.3) * 3), ...f.slice(Math.floor(n * 0.6) * 3)].map((v, i, arr) => v);
+    for (let i = Math.floor(n * 0.3) * 3; i < cut.length; i += 3) cut[i] -= f[Math.floor(n * 0.6) * 3] - f[Math.floor(n * 0.3) * 3 - 3] - 100;
+    assert.ok(!check({ trace: cut, lap_ms: Math.round(cut.at(-3)) }).ok, 'shortcut refused');
+    // Driving off through the scenery: points moved far outside the barriers.
+    const off = f.slice();
+    for (let i = Math.floor(n * 0.4); i < Math.floor(n * 0.5); i++) off[i * 3 + 1] += 900;
+    assert.ok(!check({ trace: off }).ok, 'off the circuit refused');
+    // Backwards round the lap.
+    const back = [];
+    for (let i = n - 1; i >= 0; i--) back.push(f[(n - 1) * 3] - f[i * 3], f[i * 3 + 1], f[i * 3 + 2]);
+    assert.equal(why({ trace: back }), 'path does not go round the circuit in order');
+    // Not from the line; no path; junk in it; time going backwards.
+    assert.equal(why({ trace: f.map((v, i) => (i % 3 === 1 ? v + 2000 : v)) }), 'path does not start and end at the line');
+    assert.equal(why({ trace: undefined }), 'no path');
+    assert.equal(why({ trace: [...f.slice(0, -1), 'x'] }), 'bad path');
+    const rev = f.slice();
+    rev[30] = rev[27] - 5;
+    assert.equal(why({ trace: rev }), 'gap in the path');
+    // Fields: circuit, name, time, conditions.
+    assert.equal(why({ track: 'nowhere' }), 'unknown circuit');
+    assert.equal(why({ track: '__proto__' }), 'unknown circuit');
+    assert.equal(why({ name: ' <> ' }), 'no name');
+    assert.equal(check({ name: '  Max   <b>V</b>  ' }).row.name, 'Max bV/b');
+    assert.equal(why({ lap_ms: 1000 }), 'faster than the car can go');
+    assert.equal(why({ lap_ms: 33000.5 }), 'bad lap time');
+    assert.equal(why({ weather: 'changing' }), 'bad conditions');
+    assert.equal(why({ assist: 'auto' }), 'bad conditions');
+    assert.equal(checkLap(null, lap.data).reason, 'no lap');
   });
 }
 

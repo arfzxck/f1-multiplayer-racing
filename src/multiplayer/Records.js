@@ -1,8 +1,8 @@
 // Best laps: kept in this browser for every circuit, and, when the optional Supabase
 // table `lap_records` exists (supabase/schema.sql), shared on an online leaderboard.
-// The online list is a casual record: the website uses the public key, so it cannot
-// prove a lap was really driven. Laps faster than a car could ever go are refused here
-// and by the table's limits.
+// A lap goes online with the path the car drove, to the `submit-lap` Edge Function, which
+// stores it only when the path is believable (supabase/functions/submit-lap/validate.js).
+// Until that function is deployed the lap is added to the table directly, as before.
 import { PHYS, WEATHER_IDS } from '../utils/Constants.js';
 import { sanitizeName } from '../utils/Helpers.js';
 
@@ -78,9 +78,41 @@ export function bestPerDriver(rows, size = BOARD_SIZE) {
   return [...seen.values()].sort((a, b) => a.lap_ms - b.lap_ms).slice(0, size);
 }
 
-/** Send a lap to the online table. Resolves to true when it was stored. */
-export async function sendRecord(sb, rec) {
-  if (!sb || !rec) return false;
+/** The path of a lap for the leaderboard check: [t, x, y, ...] from a ghost (Ghost.js). */
+export function lapTrace(ghost) {
+  if (!ghost || !Array.isArray(ghost.f)) return null;
+  const out = [];
+  for (let i = 0; i < ghost.f.length; i += 6) out.push(ghost.f[i], Math.round(ghost.f[i + 1]), Math.round(ghost.f[i + 2]));
+  return out;
+}
+
+/**
+ * Send a lap online. With its path it goes to the submit-lap Edge Function; when that is
+ * not deployed (or there is no path) it is added to the table directly. Resolves to
+ * 'stored', 'refused' (the check turned it down) or 'failed'.
+ */
+export async function sendRecord(sb, rec, trace = null) {
+  if (!sb || !rec) return 'failed';
+  if (trace) {
+    const { error } = await sb.functions.invoke('submit-lap', { body: { ...rec, trace } });
+    if (!error) return 'stored';
+    const status = error.context?.status;
+    if (status === 422 || status === 429 || status === 413) {
+      let why = '';
+      try {
+        why = (await error.context.json()).reason || '';
+      } catch {
+        /* no reason given */
+      }
+      console.info('[supabase] lap not accepted by the leaderboard:', why || status);
+      return 'refused';
+    }
+    // Not deployed (404) or not reachable: fall through to the table.
+  }
+  return (await insertRecord(sb, rec)) ? 'stored' : 'failed';
+}
+
+async function insertRecord(sb, rec) {
   const { error } = await sb.from('lap_records').insert(rec);
   if (error) {
     console.info('[supabase] lap not recorded (the optional lap_records table may not be set up):', error.message);

@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node tests/run.mjs"
+    "test": "node tests/run.mjs",
+    "export-tracks": "node scripts/export-tracks.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",

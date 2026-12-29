@@ -1,0 +1,7 @@
+project_id = "f1-multiplayer-racing"
+
+# Only the settings this project needs for `supabase functions deploy`.
+# The game uses Supabase's new publishable key, which is not a JWT, so the function is
+# reached without JWT verification; it checks every lap itself (validate.js).
+[functions.submit-lap]
+verify_jwt = false
