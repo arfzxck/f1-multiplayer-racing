@@ -31,7 +31,7 @@ export function loadSettings() {
     sfx: s.sfx !== false,
     quality: ['low', 'medium', 'high'].includes(s.quality) ? s.quality : 'high',
     sensitivity: num(s.sensitivity, 1, 0.5, 1.6),
-    assist: ASSIST_IDS.includes(s.assist) ? s.assist : 'full',
+    assist: ASSIST_IDS.includes(s.assist) ? s.assist : 'off',
     fullscreen: s.fullscreen === true,
     camera: s.camera === 'cockpit' ? 'cockpit' : 'chase',
     map: TRACK_IDS.includes(s.map) ? s.map : DEFAULT_TRACK,
