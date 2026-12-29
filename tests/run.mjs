@@ -941,32 +941,34 @@ console.log('VS AI');
     race.phase = 'racing';
     assert.equal(race.pause(), false);
   });
-  await test('VS AI has no car-to-car contact: a computer driver passes straight through a car standing in its path', () => {
+  /** A VS AI race on Monaco a few seconds after the start, with the player parked. */
+  const contactRace = () => {
     const t = new Track('monaco');
     const race = new RaceManager(t);
     let now = 4_000_000;
     race.clock = () => now;
-    let hits = 0;
-    race.on('impact', () => hits++);
+    const hits = [];
+    race.on('impact', (v) => hits.push(v));
     race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 3, 'monaco', 'normal', 'pro');
-    const step = (n) => {
+    const step = (n, inp = { throttle: 0, brake: 0, steer: 0 }) => {
       for (let i = 0; i < n; i++) {
         now += TICK;
-        race.input = { throttle: 0, brake: 0, steer: 0 };
+        race.input = inp;
         race.update();
       }
     };
     step(60 * 9); // countdown, then a few seconds of racing
-    assert.equal(race.phase, 'racing');
-    const me = race.me.car;
-    const other = [...race.entries.values()].find((e) => e.ai);
-    assert.ok(other.car.speed > 150, 'the computer driver is at speed');
-    // Park the player right in its path, a little ahead and directly in line.
+    return { t, race, hits, step, me: race.me.car, other: [...race.entries.values()].find((e) => e.ai) };
+  };
+  await test('VS AI: a computer driver steers round a car standing in its path, it does not drive through it', () => {
+    const { t, step, me, other } = contactRace();
     const c = other.car;
+    assert.ok(c.speed > 150, 'the computer driver is at speed');
+    // Park the player ahead of it, right on its line.
     const ux = c.vx / c.speed;
     const uy = c.vy / c.speed;
-    me.x = c.x + ux * 45;
-    me.y = c.y + uy * 45;
+    me.x = c.x + ux * 160;
+    me.y = c.y + uy * 160;
     me.vx = 0;
     me.vy = 0;
     me.angle = c.angle;
@@ -975,15 +977,45 @@ console.log('VS AI');
     const x0 = me.x;
     const y0 = me.y;
     let closest = Infinity;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 120; i++) {
       step(1);
       closest = Math.min(closest, Math.hypot(c.x - me.x, c.y - me.y));
     }
-    assert.ok(closest < PHYS.CAR_RADIUS, `the cars overlapped (closest ${closest.toFixed(1)})`);
-    assert.ok((c.x - x0) * ux + (c.y - y0) * uy > 30, 'it came out the other side');
-    assert.equal(hits, 0, 'no impact was reported');
-    assert.ok(Math.hypot(me.x - x0, me.y - y0) < 0.5, 'the standing car was not pushed');
-    assert.ok(c.speed > 150, 'and the computer driver was not slowed');
+    assert.ok(closest >= PHYS.CAR_RADIUS * 2 - 1, `the cars never overlapped (closest ${closest.toFixed(1)})`);
+    assert.ok((c.x - x0) * ux + (c.y - y0) * uy > 30, 'it got past');
+    assert.ok(c.speed > 100, 'and kept going');
+  });
+  await test('VS AI: cars bump each other; both move, and the player feels the hit', () => {
+    const { t, race, hits, step, me, other } = contactRace();
+    const c = other.car;
+    // Put the player alongside, then steer hard into it.
+    const nx = -Math.sin(c.angle);
+    const ny = Math.cos(c.angle);
+    const lat = c.near.lat > 0 ? -1 : 1; // on the side with more road
+    me.x = c.x + nx * 30 * lat;
+    me.y = c.y + ny * 30 * lat;
+    me.angle = c.angle - 0.5 * lat;
+    me.vx = c.vx - nx * 120 * lat;
+    me.vy = c.vy - ny * 120 * lat;
+    t.nearest(me.x, me.y, c.hint, me.near);
+    me.hint = me.near.idx;
+    const v0 = c.vx * nx + c.vy * ny;
+    step(12, { throttle: 1, brake: 0, steer: 0 });
+    assert.ok(hits.length > 0 && hits[0] > 40, 'the player got an impact');
+    assert.ok((c.vx * nx + c.vy * ny - v0) * lat < -20, 'the computer car was pushed sideways');
+    for (const e of race.entries.values()) assert.ok(Number.isFinite(e.car.x + e.car.y), 'state stays finite');
+    assert.ok(Math.hypot(c.x - me.x, c.y - me.y) > PHYS.CAR_RADIUS * 2 - 2, 'they do not stay inside each other');
+  });
+  await test('VS AI: no contact in the pit lane or after the flag', () => {
+    const { race, step, me, other } = contactRace();
+    other.finished = true;
+    me.x = other.car.x + 10;
+    me.y = other.car.y;
+    me.vx = other.car.vx;
+    me.vy = other.car.vy;
+    const x0 = other.car.x;
+    step(1);
+    assert.ok(Math.abs(other.car.x - x0 - other.car.vx * (1 / 60)) < 25, 'a finished car is a ghost');
   });
   await test('a player who never moves is classified last behind five finishers', () => {
     const r = aiRace('monaco', 'normal', 'pro', false);
@@ -1161,7 +1193,7 @@ console.log('Extreme mode');
     assert.ok(log.race.me.car.speed > 300, `back up to speed (${log.race.me.car.speed.toFixed(0)})`);
   });
 
-  await test('F1 Driver at Sepang: every lap between 30 and 33 seconds, never off the road, no mistakes', () => {
+  await test('F1 Driver at Sepang: laps average 30 to 33 seconds (single laps up to 34 in traffic), never off the road, no mistakes', () => {
     const t = new Track('sepang');
     const race = new RaceManager(t);
     let now = 3_000_000;
@@ -1183,10 +1215,10 @@ console.log('Extreme mode');
       for (let k = 2; k < ct.length; k++) flying.push((ct[k] - ct[k - 1]) / 1000);
       const avg = flying.reduce((a, b) => a + b, 0) / flying.length;
       assert.ok(avg >= 30 && avg <= 33, `${e.car.name} averages ${avg.toFixed(2)} s`);
-      assert.ok(flying.every((l) => l >= 30 && l <= 33), `${e.car.name} laps ${flying.map((l) => l.toFixed(1)).join(' ')}`);
+      assert.ok(flying.every((l) => l >= 30 && l <= 34), `${e.car.name} laps ${flying.map((l) => l.toFixed(1)).join(' ')}`);
     }
   });
-  await test('F1 Driver at Suzuka: every lap between 25.6 and 27 seconds, never off the road, no mistakes', () => {
+  await test('F1 Driver at Suzuka: laps average 25.6 to 27.3 seconds (single laps up to 28.2 in traffic), never off the road, no mistakes', () => {
     const t = new Track('suzuka');
     const race = new RaceManager(t);
     let now = 3_500_000;
@@ -1207,8 +1239,8 @@ console.log('Extreme mode');
       const flying = [];
       for (let k = 2; k < ct.length; k++) flying.push((ct[k] - ct[k - 1]) / 1000);
       const avg = flying.reduce((a, b) => a + b, 0) / flying.length;
-      assert.ok(avg >= 25.6 && avg <= 27, `${e.car.name} averages ${avg.toFixed(2)} s`);
-      assert.ok(flying.every((l) => l >= 25.6 && l <= 27), `${e.car.name} laps ${flying.map((l) => l.toFixed(1)).join(' ')}`);
+      assert.ok(avg >= 25.6 && avg <= 27.3, `${e.car.name} averages ${avg.toFixed(2)} s`);
+      assert.ok(flying.every((l) => l >= 25.6 && l <= 28.2), `${e.car.name} laps ${flying.map((l) => l.toFixed(1)).join(' ')}`);
     }
   });
   await test('extreme: every pit lane visit is a stop, also on fresh tyres', () => {

@@ -2,7 +2,7 @@ import { COLOR_IDS, DESIGN_IDS, EXTREME, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, 
 import { Emitter, clamp, now, randomId, sanitizeName, shuffle, wrapAngle } from '../utils/Helpers.js';
 import { Car } from '../game/Car.js';
 import { stepCar } from '../game/Physics.js';
-import { resolveCarCar } from '../game/Collision.js';
+import { resolveBarrier, resolveCarCar, resolvePair } from '../game/Collision.js';
 import { LapTracker } from '../game/LapManager.js';
 import { TRACK_IDS } from '../game/Tracks.js';
 import { AI_IDS, AI_NAMES, aiInput, makeAI } from '../game/AIDriver.js';
@@ -264,8 +264,8 @@ export class RaceManager extends Emitter {
       while (this.simT + FIXED_MS <= rt && steps < 60) {
         this._stepMe(this.simT + FIXED_MS);
         if (this.aiCount) {
-          // In a VS AI race the cars pass through each other: there is no car-to-car contact.
           for (const e of this.entries.values()) if (e.ai) this._stepAI(e, this.simT + FIXED_MS);
+          this._contacts();
         }
         this.simT += FIXED_MS;
         steps++;
@@ -388,6 +388,36 @@ export class RaceManager extends Emitter {
     const crossTime = e.tracker.update(car.near.s, simT);
     this._wear(e);
     if (crossTime !== null && e.tracker.crossings >= this.laps + 1 && (this.mode !== 'hard' || e.pits > 0)) this._finish(e, crossTime);
+  }
+
+  /**
+   * Car-to-car contact in a VS AI race, between every pair of cars still racing. Cars
+   * that have taken the flag, and cars on the pit tarmac, are not touched.
+   */
+  _contacts() {
+    const list = this._live || (this._live = []);
+    list.length = 0;
+    for (const e of this.entries.values()) {
+      if (e.dnf || e.finished || (e.isMe ? this.pit : e.pit).phase !== 'none' || this.track.onPitLane(e.car.near, true)) continue;
+      list.push(e);
+    }
+    let mine = 0;
+    for (let i = 0; i < list.length; i++) {
+      for (let k = i + 1; k < list.length; k++) {
+        const a = list[i].car;
+        const b = list[k].car;
+        if (Math.abs(a.z - b.z) > 20) continue; // the bridge and the road under it
+        const hit = resolvePair(a, b);
+        if (!hit) continue;
+        for (const e of [list[i], list[k]]) {
+          this.track.nearest(e.car.x, e.car.y, e.car.hint, e.car.near);
+          resolveBarrier(e.car, this.track); // a shove never puts a car through the wall
+          e.car.derive();
+          if (e.isMe) mine = Math.max(mine, hit);
+        }
+      }
+    }
+    if (mine > 40) this.emit('impact', mine);
   }
 
   /** Put the car on the road surface: height and nose-up angle on bridges. */

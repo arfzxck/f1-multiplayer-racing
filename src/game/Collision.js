@@ -62,3 +62,42 @@ export function resolveCarCar(me, other) {
   }
   return impact;
 }
+
+/**
+ * Car-to-car contact when one machine runs both cars (a VS AI race): both cars move,
+ * each takes half the overlap and an equal and opposite share of the bounce.
+ * Returns the closing speed (0 when there was no hit).
+ */
+export function resolvePair(a, b) {
+  const dx0 = a.x - b.x;
+  const dy0 = a.y - b.y;
+  const reach = 2 * (PHYS.CAR_RADIUS + PHYS.CAR_CIRCLE_OFFSET);
+  if (dx0 * dx0 + dy0 * dy0 > reach * reach) return 0;
+  let impact = 0;
+  const minDist = PHYS.CAR_RADIUS * 2;
+  for (let i = -1; i <= 1; i += 2) {
+    for (let k = -1; k <= 1; k += 2) {
+      const dx = circleX(a, i) - circleX(b, k);
+      const dy = circleY(a, i) - circleY(b, k);
+      const d = Math.hypot(dx, dy);
+      if (d >= minDist || d < 1e-4) continue;
+      const nx = dx / d;
+      const ny = dy / d;
+      const half = (minDist - d) / 2;
+      a.x += nx * half;
+      a.y += ny * half;
+      b.x -= nx * half;
+      b.y -= ny * half;
+      const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+      if (rel < 0) {
+        const j = -(1 + PHYS.RESTITUTION) * rel * 0.5;
+        a.vx += nx * j;
+        a.vy += ny * j;
+        b.vx -= nx * j;
+        b.vy -= ny * j;
+        impact = Math.max(impact, -rel);
+      }
+    }
+  }
+  return impact;
+}
