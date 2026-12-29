@@ -1,3 +1,4 @@
+import { paint3D } from '../ui/CarPreview3D.js';
 import { livery } from '../utils/Constants.js';
 
 /**
@@ -192,6 +193,8 @@ export function carSprite(colorId, design) {
 
 /** Draw a car into a small preview canvas (menus, lobby, results). */
 export function paintCarPreview(canvas, colorId, design, angle = 0) {
+  // The detailed 3D car when its model has loaded; this flat drawing until then.
+  if (paint3D(canvas, colorId, design, () => canvas.isConnected && paintCarPreview(canvas, colorId, design, angle))) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = canvas.clientWidth || canvas.width;
   const h = canvas.clientHeight || canvas.height;

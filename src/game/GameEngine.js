@@ -128,10 +128,12 @@ export class GameEngine {
         this.wasBoosting = car.boosting;
         const skid = car.skidding ? clamp(Math.abs(car.vl) / 180, 0.3, 1) : 0;
         app.audio.updateEngine(speedN, car.throttle, car.boosting, skid, car.braking);
+        this._surroundings(race, car, speedN);
       } else {
         // On the grid the driver can rev the engine while waiting for the lights.
         const revving = race.phase === 'countdown' ? app.input.state.throttle : 0;
         app.audio.updateEngine(race.phase === 'countdown' ? 0 : speedN, revving, false, 0, false);
+        this._surroundings(race, car, race.phase === 'countdown' ? 0 : speedN);
       }
     } else {
       // Menu background: a slow flight around the circuit.
@@ -144,5 +146,32 @@ export class GameEngine {
     if (fly) renderer.render(view, { mode: 'fly', dt, fly });
     else renderer.render(view, { mode: app.settings.camera, dt, focus: race.me.car });
     if (this.onFrame) this.onFrame(dt);
+  }
+
+  /** Feeds the sounds around the player's car: kerbs, grass, wind and the nearest engines. */
+  _surroundings(race, car, speedN) {
+    const t = this.track;
+    if (this._kerbFor !== t.version) {
+      // Kerbs line every corner, slightly beyond each end.
+      this._kerbFor = t.version;
+      this._kerbs = new Uint8Array(t.n);
+      for (const r of t.cornerRanges) for (let k = r.start - 5; k <= r.end + 5; k++) this._kerbs[((k % t.n) + t.n) % t.n] = 1;
+    }
+    const near = car.near;
+    const kerb = !!near && this._kerbs[near.idx] === 1 && near.dist > t.half - 3 && near.dist < t.half + 16;
+    const right = { x: -Math.sin(car.angle), y: Math.cos(car.angle) };
+    const others = [];
+    for (const e of race.entries.values()) {
+      if (e.isMe || e.dnf) continue;
+      const o = e.car;
+      const dx = o.x - car.x;
+      const dy = o.y - car.y;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d > 650) continue;
+      const approach = -((o.vx - car.vx) * dx + (o.vy - car.vy) * dy) / d;
+      others.push({ d, pan: (dx * right.x + dy * right.y) / Math.max(60, d), approach, speedN: o.speed / PHYS.VTOP });
+    }
+    others.sort((a, b) => a.d - b.d);
+    this.app.audio.updateSurroundings(speedN, kerb, car.offTrack, others.slice(0, 2));
   }
 }

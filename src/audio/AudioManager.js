@@ -151,6 +151,108 @@ export class AudioManager {
     this.rpm = IDLE_RPM;
     this._lastEngineT = ctx.currentTime;
     this._wasOnThrottle = false;
+    this._buildSurroundings(wave, curve);
+  }
+
+  // --- around the car: other engines, wind, kerbs, grass ---------------------
+
+  _buildSurroundings(wave, curve) {
+    const ctx = this.ctx;
+    const loop = (filterType, freq, q) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      const f = ctx.createBiquadFilter();
+      f.type = filterType;
+      f.frequency.value = freq;
+      f.Q.value = q;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(f).connect(g).connect(this.sfx);
+      src.start(0, Math.random());
+      return { f, g };
+    };
+    // Wind: a hiss that opens up with speed
+    this.wind = loop('bandpass', 700, 0.6);
+    // Grass and gravel: a dull, bumpy roar
+    this.grass = loop('lowpass', 260, 0.9);
+    // Kerbs: a low rumble chopped by the passing stripes
+    this.kerb = loop('lowpass', 150, 1.2);
+    this.kerbChop = ctx.createOscillator();
+    this.kerbChop.type = 'square';
+    this.kerbChop.frequency.value = 20;
+    this.kerbDepth = ctx.createGain();
+    this.kerbDepth.gain.value = 0;
+    this.kerbChop.connect(this.kerbDepth).connect(this.kerb.g.gain);
+    this.kerbChop.start();
+
+    // Two other engines: the nearest cars, panned left and right, with a Doppler drop as they pass
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = curve;
+    this.others = [0, 1].map(() => {
+      const o = ctx.createOscillator();
+      o.setPeriodicWave(wave);
+      const sub = ctx.createOscillator();
+      sub.type = 'sawtooth';
+      const subG = ctx.createGain();
+      subG.gain.value = 0.5;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 2400;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      o.connect(lp);
+      sub.connect(subG).connect(lp);
+      const ws = ctx.createWaveShaper();
+      ws.curve = curve;
+      lp.connect(ws).connect(g);
+      if (pan) g.connect(pan).connect(this.sfx);
+      else g.connect(this.sfx);
+      o.start();
+      sub.start();
+      return { o, sub, lp, g, pan };
+    });
+  }
+
+  /**
+   * speedN: own speed as a fraction of top speed. kerb / grass: whether the car is on them.
+   * others: the nearest other cars, each { d: distance, pan: -1 left .. 1 right,
+   * approach: closing speed (world units per second, negative when moving apart), speedN }.
+   */
+  updateSurroundings(speedN, kerb, grass, others) {
+    if (!this.ctx || !this.engineOn) return;
+    const t = this.ctx.currentTime;
+    const v = clamp(speedN, 0, 1.3);
+    this.wind.g.gain.setTargetAtTime(0.11 * v * v, t, 0.1);
+    this.wind.f.frequency.setTargetAtTime(500 + v * 1300, t, 0.1);
+    this.grass.g.gain.setTargetAtTime(grass ? 0.25 * Math.min(1, v * 2.5) : 0, t, 0.05);
+    const k = kerb && v > 0.08 ? 0.22 * Math.min(1, v * 2) : 0;
+    this.kerb.g.gain.setTargetAtTime(k * 0.5, t, 0.03);
+    this.kerbDepth.gain.setTargetAtTime(k * 0.5, t, 0.03);
+    // A stripe every 30 units of road
+    this.kerbChop.frequency.setTargetAtTime(Math.max(4, (v * 610) / 30), t, 0.05);
+
+    const C = 2900; // speed of sound in world units per second
+    this.others.forEach((voice, i) => {
+      const c = others[i];
+      if (!c) {
+        voice.g.gain.setTargetAtTime(0, t, 0.1);
+        return;
+      }
+      const sp = clamp(c.speedN, 0, 1.3);
+      let gear = 0;
+      while (gear < GEAR_TOP.length - 1 && sp > GEAR_TOP[gear] * 0.97) gear++;
+      const rpm = clamp(Math.max((MAX_RPM * sp) / GEAR_TOP[gear], sp > 0.02 ? 7600 : IDLE_RPM), IDLE_RPM, MAX_RPM);
+      const doppler = C / (C - clamp(c.approach, -900, 900));
+      const f = (rpm / 60) * 3 * doppler;
+      voice.o.frequency.setTargetAtTime(f, t, 0.04);
+      voice.sub.frequency.setTargetAtTime(f / 2, t, 0.04);
+      const near = clamp(1 - c.d / 650, 0, 1);
+      voice.g.gain.setTargetAtTime(0.06 * near * near * (0.4 + sp), t, 0.06);
+      voice.lp.frequency.setTargetAtTime(900 + near * 3200, t, 0.08);
+      if (voice.pan) voice.pan.pan.setTargetAtTime(clamp(c.pan, -0.9, 0.9), t, 0.05);
+    });
   }
 
   setEngine(on) {
@@ -164,6 +266,8 @@ export class AudioManager {
       this.engGain.gain.setTargetAtTime(0, t, 0.08);
       this.skidGain.gain.setTargetAtTime(0, t, 0.05);
       this.turboGain.gain.setTargetAtTime(0, t, 0.05);
+      for (const n of [this.wind.g, this.grass.g, this.kerb.g, this.kerbDepth]) n.gain.setTargetAtTime(0, t, 0.05);
+      for (const v of this.others) v.g.gain.setTargetAtTime(0, t, 0.08);
     }
   }
 

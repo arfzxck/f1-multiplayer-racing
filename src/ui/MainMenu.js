@@ -5,6 +5,7 @@ import { buildMapPicker, buildModePicker, buildPicker } from './MapPicker.js';
 import { sanitizeName } from '../utils/Helpers.js';
 import { saveProfile, saveSettings } from '../utils/Storage.js';
 import { drawCarShape, paintCarPreview } from '../game/CarSprites.js';
+import { paint3D, previewsReady } from './CarPreview3D.js';
 import { normalizeCode } from '../multiplayer/PlayerManager.js';
 import { $, $$, currentScreen, showScreen } from './Dom.js';
 
@@ -82,6 +83,9 @@ export function initMenu(app) {
   const hctx = hero.getContext('2d');
   let t = 0;
   let last = performance.now();
+  // The 3D car is drawn once per colour, design and size, then moved around each frame.
+  const heroPic = document.createElement('canvas');
+  let heroKey = '';
   const drawHero = (ts) => {
     requestAnimationFrame(drawHero);
     if (currentScreen() !== 'menu' || document.hidden) {
@@ -121,12 +125,28 @@ export function initMenu(app) {
     }
     hctx.globalAlpha = 1;
     hctx.translate(Math.sin(t * 1.7) * 6, Math.sin(t * 9) * 0.8);
-    hctx.scale(scale, scale);
-    hctx.fillStyle = 'rgba(0,0,0,0.45)';
-    hctx.beginPath();
-    hctx.ellipse(1, 4, 25, 10, 0, 0, Math.PI * 2);
-    hctx.fill();
-    drawCarShape(hctx, profile.color, profile.design);
+    if (previewsReady()) {
+      const pw = Math.round(66 * scale);
+      const ph = Math.round(40 * scale);
+      const key = `${profile.color}|${profile.design}|${pw}x${ph}`;
+      if (key !== heroKey) {
+        heroKey = key;
+        heroPic.style.width = `${pw}px`;
+        heroPic.style.height = `${ph}px`;
+        Object.defineProperty(heroPic, 'clientWidth', { value: pw, configurable: true });
+        Object.defineProperty(heroPic, 'clientHeight', { value: ph, configurable: true });
+        paint3D(heroPic, profile.color, profile.design, null, { yaw: -0.42, pitch: 0.2, zoom: 0.92 });
+      }
+      hctx.rotate(0.2); // the 3D view carries its own perspective
+      hctx.drawImage(heroPic, -pw / 2, -ph / 2, pw, ph);
+    } else {
+      hctx.scale(scale, scale);
+      hctx.fillStyle = 'rgba(0,0,0,0.45)';
+      hctx.beginPath();
+      hctx.ellipse(1, 4, 25, 10, 0, 0, Math.PI * 2);
+      hctx.fill();
+      drawCarShape(hctx, profile.color, profile.design);
+    }
     hctx.restore();
   };
   requestAnimationFrame(drawHero);
