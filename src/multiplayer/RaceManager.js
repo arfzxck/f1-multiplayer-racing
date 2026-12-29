@@ -35,6 +35,9 @@ export class RaceManager extends Emitter {
     this.me = null;
     this.input = { ...NO_INPUT };
     this.sensitivity = 1;
+    // VS AI: cars touch and the computer drivers race in traffic. Off, every car drives
+    // through the others as if alone on the track (used to measure clean-air pace).
+    this.contact = true;
     this.results = null;
     this.raceId = null;
     this.laps = 0;
@@ -265,7 +268,7 @@ export class RaceManager extends Emitter {
         this._stepMe(this.simT + FIXED_MS);
         if (this.aiCount) {
           for (const e of this.entries.values()) if (e.ai) this._stepAI(e, this.simT + FIXED_MS);
-          this._contacts();
+          if (this.contact) this._contacts();
         }
         this.simT += FIXED_MS;
         steps++;
@@ -352,7 +355,8 @@ export class RaceManager extends Emitter {
   _stepAI(e, simT) {
     const car = e.car;
     const st = e.pit;
-    let inp = aiInput(e, this.track, this._field || (this._field = [...this.entries.values()]), { mode: this.mode, laps: this.laps, dt: PHYS.FIXED_DT, ghosts: true });
+    const field = this.contact ? this._field || (this._field = [...this.entries.values()]) : null;
+    let inp = aiInput(e, this.track, field, { mode: this.mode, laps: this.laps, dt: PHYS.FIXED_DT, ghosts: true });
     // After the flag it keeps steering round the track but slows right down.
     if (e.finished) inp = { throttle: car.vf < 110 ? 0.4 : 0, brake: car.vf > 150 ? 0.5 : 0, steer: inp.steer, handbrake: false, boost: false };
     const auto = this._pitControl(e, simT, inp, st);

@@ -1006,6 +1006,9 @@ console.log('VS AI');
     for (const e of race.entries.values()) assert.ok(Number.isFinite(e.car.x + e.car.y), 'state stays finite');
     assert.ok(Math.hypot(c.x - me.x, c.y - me.y) > PHYS.CAR_RADIUS * 2 - 2, 'they do not stay inside each other');
   });
+  await test('VS AI has car-to-car contact unless it is switched off', () => {
+    assert.equal(new RaceManager(new Track('suzuka')).contact, true);
+  });
   await test('VS AI: no contact in the pit lane or after the flag', () => {
     const { race, step, me, other } = contactRace();
     other.finished = true;
@@ -1193,11 +1196,12 @@ console.log('Extreme mode');
     assert.ok(log.race.me.car.speed > 300, `back up to speed (${log.race.me.car.speed.toFixed(0)})`);
   });
 
-  await test('F1 Driver at Sepang: laps average 30 to 33 seconds (single laps up to 34 in traffic), never off the road, no mistakes', () => {
+  await test('F1 Driver at Sepang, in clean air: every lap between 30 and 33 seconds, never off the road, no mistakes', () => {
     const t = new Track('sepang');
     const race = new RaceManager(t);
     let now = 3_000_000;
     race.clock = () => now;
+    race.contact = false; // pace on an empty track: no traffic
     race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 5, 'sepang', 'normal', 'pro');
     const ais = [...race.entries.values()].filter((e) => e.ai);
     let grass = 0;
@@ -1215,14 +1219,15 @@ console.log('Extreme mode');
       for (let k = 2; k < ct.length; k++) flying.push((ct[k] - ct[k - 1]) / 1000);
       const avg = flying.reduce((a, b) => a + b, 0) / flying.length;
       assert.ok(avg >= 30 && avg <= 33, `${e.car.name} averages ${avg.toFixed(2)} s`);
-      assert.ok(flying.every((l) => l >= 30 && l <= 34), `${e.car.name} laps ${flying.map((l) => l.toFixed(1)).join(' ')}`);
+      assert.ok(flying.every((l) => l >= 30 && l <= 33), `${e.car.name} laps ${flying.map((l) => l.toFixed(1)).join(' ')}`);
     }
   });
-  await test('F1 Driver at Suzuka: laps average 25.6 to 27.3 seconds (single laps up to 28.2 in traffic), never off the road, no mistakes', () => {
+  await test('F1 Driver at Suzuka, in clean air: every lap between 25.6 and 27 seconds, never off the road, no mistakes', () => {
     const t = new Track('suzuka');
     const race = new RaceManager(t);
     let now = 3_500_000;
     race.clock = () => now;
+    race.contact = false; // pace on an empty track: no traffic
     race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 5, 'suzuka', 'normal', 'pro');
     const ais = [...race.entries.values()].filter((e) => e.ai);
     let grass = 0;
@@ -1239,8 +1244,8 @@ console.log('Extreme mode');
       const flying = [];
       for (let k = 2; k < ct.length; k++) flying.push((ct[k] - ct[k - 1]) / 1000);
       const avg = flying.reduce((a, b) => a + b, 0) / flying.length;
-      assert.ok(avg >= 25.6 && avg <= 27.3, `${e.car.name} averages ${avg.toFixed(2)} s`);
-      assert.ok(flying.every((l) => l >= 25.6 && l <= 28.2), `${e.car.name} laps ${flying.map((l) => l.toFixed(1)).join(' ')}`);
+      assert.ok(avg >= 25.6 && avg <= 27, `${e.car.name} averages ${avg.toFixed(2)} s`);
+      assert.ok(flying.every((l) => l >= 25.6 && l <= 27), `${e.car.name} laps ${flying.map((l) => l.toFixed(1)).join(' ')}`);
     }
   });
   await test('extreme: every pit lane visit is a stop, also on fresh tyres', () => {
