@@ -74,12 +74,13 @@ export class GameEngine {
     this.mode = 'replay';
     this.effects.clear();
     this.renderer.resetCamera();
-    this.app.audio.setEngine(false);
+    this.app.audio.setEngine(true); // the replay has the sound of my car
     return true;
   }
 
   stopReplay() {
     if (!this.replay) return;
+    this.app.audio.setEngine(false);
     this.mode = this.replay.back === 'replay' ? 'race' : this.replay.back;
     this.replay = null;
     this.renderer?.resetCamera();
@@ -128,6 +129,9 @@ export class GameEngine {
     const weather = this.app.race.weather;
     this.effects.wet = weather === 'rain';
     this.renderer.render(view, { mode: r.cam === 'tv' ? 'tv' : 'chase', dt, focus: me, weather, tv: r.tv });
+    // My car's engine: louder and higher with speed; off the throttle when it was braking.
+    const held = r.hold > 0;
+    this.app.audio.updateEngine(held ? 0 : clamp(me.speed / PHYS.VTOP, 0, 1.3), held || me.braking ? 0 : 1, me.boosting && !held, 0, me.braking && !held);
     this.onReplay?.(r);
   }
 

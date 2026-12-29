@@ -1,3 +1,4 @@
+import { normalizeKeys } from '../game/Keys.js';
 import { DEFAULT_TRACK, TRACK_IDS } from '../game/Tracks.js';
 import { ASSIST_IDS } from '../game/Assist.js';
 import { COLOR_IDS, DESIGN_IDS, LAP_OPTIONS, MODE_IDS, WEATHER_IDS, fixLaps } from './Constants.js';
@@ -35,6 +36,7 @@ export function loadSettings() {
     fullscreen: s.fullscreen === true,
     camera: s.camera === 'cockpit' ? 'cockpit' : 'chase',
     brakeMarker: s.brakeMarker === 'off' ? 'off' : 'on',
+    keys: normalizeKeys(s.keys),
     map: TRACK_IDS.includes(s.map) ? s.map : DEFAULT_TRACK,
     mode: MODE_IDS.includes(s.mode) ? s.mode : 'normal',
     weather: WEATHER_IDS.includes(s.weather) ? s.weather : 'day',

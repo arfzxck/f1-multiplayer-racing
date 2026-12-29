@@ -81,3 +81,14 @@ kbd.wide { width: 220px; } kbd.mid { width: 120px; border-color: #3aa0ff; }
 .rec-table td.me { color: #ffd21a; font-weight: 700; }
 .rec-table td, .rec-table th { white-space: nowrap; }
 @media (max-width: 760px) { .records-cols { grid-template-columns: 1fr; } }
+
+/* Keyboard controls in Settings */
+.set-keys { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.set-keys-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 700; }
+.set-keys .hint { margin: 4px 0 8px; font-size: 12px; }
+.key-row { display: grid; grid-template-columns: 1fr 96px 96px; gap: 6px; align-items: center; padding: 3px 0; font-size: 13px; }
+.key-btn { background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); color: inherit; border-radius: 4px; padding: 5px 6px; font: inherit; font-weight: 700; cursor: pointer; }
+.key-btn:hover { border-color: var(--red); }
+.key-btn.waiting { border-color: #ffd21a; color: #ffd21a; animation: rp-blink 1s infinite; }
+@keyframes rp-blink { 50% { opacity: 0.55; } }
+body.touch-ui .set-keys { display: none; }

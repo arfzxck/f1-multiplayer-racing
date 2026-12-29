@@ -1,6 +1,7 @@
 import { saveSettings } from '../utils/Storage.js';
 import { $ } from './Dom.js';
 import { ASSISTS } from '../game/Assist.js';
+import { ACTIONS, DEFAULT_KEYS, assignKey, canBind, keyName, normalizeKeys } from '../game/Keys.js';
 
 export function initSettings(app) {
   const s = app.settings;
@@ -107,6 +108,46 @@ export function initSettings(app) {
     }
   };
   renderMarker();
+
+  // Keyboard controls: two keys per action, changed by clicking one and pressing a key.
+  const kRoot = $('#set-keys');
+  const renderKeys = (waiting = null) => {
+    kRoot.innerHTML = '';
+    for (const a of ACTIONS) {
+      const row = document.createElement('div');
+      row.className = 'key-row';
+      const label = document.createElement('span');
+      label.textContent = a.name;
+      row.appendChild(label);
+      for (const slot of [0, 1]) {
+        const b = document.createElement('button');
+        const wait = waiting && waiting[0] === a.id && waiting[1] === slot;
+        b.className = `key-btn ${wait ? 'waiting' : ''}`;
+        b.textContent = wait ? 'Press a key…' : keyName(s.keys[a.id][slot]);
+        b.addEventListener('click', () => {
+          renderKeys([a.id, slot]);
+          app.input.capture = (code) => {
+            if (code !== 'Escape' && canBind(code)) {
+              s.keys = assignKey(s.keys, a.id, slot, code);
+              commit();
+              app.input.setKeys(s.keys);
+            }
+            renderKeys();
+          };
+        });
+        row.appendChild(b);
+      }
+      kRoot.appendChild(row);
+    }
+  };
+  renderKeys();
+  $('#keys-reset').addEventListener('click', () => {
+    app.input.capture = null;
+    s.keys = normalizeKeys(DEFAULT_KEYS);
+    commit();
+    app.input.setKeys(s.keys);
+    renderKeys();
+  });
 
   const fs = $('#set-fullscreen');
   const canFs = !!document.documentElement.requestFullscreen;

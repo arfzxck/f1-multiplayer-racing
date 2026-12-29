@@ -36,7 +36,7 @@ export function initRecords(app) {
   const renderOnline = async () => {
     const status = $('#rec-status');
     const body = $('#rec-online');
-    const sb = app.backend === 'supabase' ? getSupabase() : null;
+    const sb = app.backend === 'supabase' ? await getSupabase().catch(() => null) : null;
     if (!sb) {
       status.textContent = 'The online leaderboard needs the Supabase connection.';
       body.innerHTML = '';

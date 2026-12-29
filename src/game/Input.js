@@ -1,23 +1,12 @@
 import { toLocal } from '../utils/Viewport.js';
 import { KeySteer } from './Steering.js';
+import { DEFAULT_KEYS, keyMap } from './Keys.js';
 
 // Sliding the finger this far up the screen while holding the gas turns boost on.
 const BOOST_ON = 26;
 const BOOST_OFF = 12;
 
-const KEYMAP = {
-  KeyW: 'up',
-  ArrowUp: 'up',
-  KeyS: 'down',
-  ArrowDown: 'down',
-  KeyA: 'left',
-  ArrowLeft: 'left',
-  KeyD: 'right',
-  ArrowRight: 'right',
-  Space: 'handbrake',
-  ShiftLeft: 'boost',
-  ShiftRight: 'boost',
-};
+const DRIVING = new Set(['up', 'down', 'left', 'right', 'handbrake', 'boost']);
 
 // Standard gamepad layout (Xbox names; PlayStation: cross, circle, square, triangle).
 const PAD = { A: 0, B: 1, X: 2, Y: 3, LT: 6, RT: 7, START: 9, LEFT: 14, RIGHT: 15, UP: 12, DOWN: 13 };
@@ -39,6 +28,8 @@ export class Input {
     this.enabled = false;
     this.state = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false, quick: false };
     this.keySteer = new KeySteer();
+    this.map = keyMap(DEFAULT_KEYS);
+    this.capture = null; // (code) => void while Settings waits for a new key
     this.padPrev = [];
     this.pad = null; // id of the gamepad last used
     this.onPadButton = null; // (name) => void, for the buttons that are not driving controls
@@ -51,9 +42,30 @@ export class Input {
     document.addEventListener('visibilitychange', () => document.hidden && this.releaseAll());
   }
 
+  /** Use these key bindings (Keys.js). */
+  setKeys(keys) {
+    this.map = keyMap(keys);
+    this.releaseAll();
+  }
+
+  /** The action a key does ('up', 'camera', 'pause', ...), or undefined. */
+  actionOf(code) {
+    return this.map[code];
+  }
+
   _key(e, down) {
-    const k = KEYMAP[e.code];
-    if (!k) return;
+    if (this.capture) {
+      if (down) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const fn = this.capture;
+        this.capture = null;
+        fn(e.code);
+      }
+      return;
+    }
+    const k = this.map[e.code];
+    if (!k || !DRIVING.has(k)) return;
     const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT');
     if (typing) return;
     if (this.enabled) e.preventDefault(); // stop arrows / space scrolling the page while driving

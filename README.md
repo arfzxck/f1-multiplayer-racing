@@ -24,6 +24,12 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 
 Keys and the on-screen arrows steer progressively: a short tap turns the wheel part of the way, holding the key builds up to full lock in under a fifth of a second, and below about 120 km/h a press is full lock at once (hairpins, the pit box). Pressing the other key while turning swings the wheel straight across, faster than a normal turn. A gamepad's stick has a small dead zone and finer control near the middle. Any standard controller works (Xbox, PlayStation, most others) in Chrome, Edge, Firefox and Safari; in a dialog A presses the highlighted button and B the other one. The code is `src/game/Steering.js` and `src/game/Input.js`.
 
+The keyboard keys can be changed in Settings → Keyboard controls: click a key and press the new one. Each action has two keys; a key moved from another action leaves it (or swaps places, so no action is left without a key), and Esc, Tab, the number keys (quick chat) and the F keys cannot be used. Reset to defaults puts them back. The keys are kept in the browser with the other settings (`src/game/Keys.js`).
+
+Replays play the engine sound of the car being watched.
+
+The game loads in parts: the 3D engine and the online library are separate files that browsers keep in their cache, so after an update of the game only the game's own code (about 75 KB compressed) is downloaded again. The online library is fetched in the background after the menu appears.
+
 **Braking marker** (Settings, on by default): two chevrons on the racing line show where you have to start braking for the next corner at the speed you are doing. They move as your speed changes, turn from amber to red as you reach them, and come sooner in the rain. If you are already late they stay just in front of the car. They are hidden with the Steering + braking assist, which brakes for you.
 
 ### Driving assist

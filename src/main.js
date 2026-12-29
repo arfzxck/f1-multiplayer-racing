@@ -44,6 +44,7 @@ const app = {
 app.track = new Track(app.settings.map);
 app.audio = new AudioManager(app.settings);
 app.input = new Input();
+app.input.setKeys(app.settings.keys);
 app.race = new RaceManager(app.track);
 app.engine = new GameEngine($('#game'), app);
 document.body.classList.toggle('touch-ui', app.touch);
@@ -407,7 +408,7 @@ function recordLap(ms) {
   if (saveLocal(rec) === 1 && best) toast(`New personal best on ${app.track.name}: ${formatTime(rec.lap_ms)}`, 'good');
   if (rec.lap_ms < sessionBest) {
     sessionBest = rec.lap_ms;
-    if (app.backend === 'supabase') sendRecord(getSupabase(), rec);
+    if (app.backend === 'supabase') getSupabase().then((sb) => sendRecord(sb, rec));
   }
 }
 race.on('playerFinish', (e) => toast(`${e.car.name} finished`));
@@ -497,7 +498,7 @@ const nextCamera = () => {
 };
 $('#hud-cam').addEventListener('click', nextCamera);
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'KeyC' && !e.repeat && currentScreen() === 'game') nextCamera();
+  if (app.input.actionOf(e.code) === 'camera' && !e.repeat && currentScreen() === 'game') nextCamera();
 });
 
 // ---------------------------------------------------------------------------
@@ -553,7 +554,7 @@ race.on('resumed', () => {
 });
 window.addEventListener('keydown', (e) => {
   if (currentScreen() !== 'game' || !$('#modal').classList.contains('hidden')) return;
-  if (app.solo && (e.code === 'Escape' || e.code === 'KeyP')) pauseRace();
+  if (app.solo && (e.code === 'Escape' || app.input.actionOf(e.code) === 'pause')) pauseRace();
   else if (e.code === 'Escape') $('#hud-quit').click();
 });
 
@@ -591,6 +592,8 @@ window.addEventListener('pagehide', () => app.room?.leave());
 if (import.meta.env.DEV) window.__app = app;
 
 app.engine.start();
+// Fetch the online library in the background, so Create / Join do not wait for it.
+if (app.backend === 'supabase') setTimeout(() => getSupabase().catch(() => {}), 2500);
 if (app.engine.failed) {
   modal({
     title: '3D graphics are not available',

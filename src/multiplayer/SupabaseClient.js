@@ -1,4 +1,3 @@
-import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../supabase.config.js';
 
 const env = import.meta.env || {};
@@ -22,14 +21,19 @@ export function supabaseConfigProblem() {
 
 export const isSupabaseConfigured = () => supabaseConfigProblem() === null;
 
+// The Supabase library is loaded the first time it is needed (or in the background once
+// the menu is up), so it does not hold up the first start of the game.
 let client = null;
-export function getSupabase() {
+export async function getSupabase() {
   if (!isSupabaseConfigured()) return null;
   if (!client) {
-    client = createClient(url, key, {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      realtime: { params: { eventsPerSecond: 30 } },
-    });
+    client = import('@supabase/supabase-js').then(({ createClient }) =>
+      createClient(url, key, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        realtime: { params: { eventsPerSecond: 30 } },
+      }),
+    );
+    client.catch(() => (client = null)); // a failed download can be tried again
   }
   return client;
 }
@@ -46,8 +50,8 @@ export class SupabaseTransport {
     this._synced = false;
   }
 
-  connect(code, playerId, handlers) {
-    const sb = getSupabase();
+  async connect(code, playerId, handlers) {
+    const sb = await getSupabase();
     if (!sb) return Promise.reject(new Error('Supabase is not configured'));
     this.handlers = handlers;
     this.channel = sb.channel(`f1mp:${code}`, {
@@ -139,20 +143,20 @@ export class SupabaseTransport {
     if (!ch) return;
     Promise.resolve(ch.untrack())
       .catch(() => {})
-      .finally(() => getSupabase()?.removeChannel(ch));
+      .finally(() => getSupabase().then((sb) => sb?.removeChannel(ch)));
   }
 }
 
 /** Optional persistence. Failures are reported but never interrupt the game. */
 export async function saveRoom(code, hostName, laps) {
-  const sb = getSupabase();
+  const sb = await getSupabase();
   if (!sb) return;
   const { error } = await sb.from('rooms').insert({ code, host_name: hostName, laps });
   if (error) console.info('[supabase] room not recorded (the optional tables may not be set up):', error.message);
 }
 
 export async function saveResults(code, raceId, laps, results) {
-  const sb = getSupabase();
+  const sb = await getSupabase();
   if (!sb) return;
   const rows = results.map((r) => ({ pos: r.pos, name: r.name, color: r.color, time: r.time, laps: r.laps, dnf: !!r.dnf }));
   const { error } = await sb.from('race_results').insert({ room_code: code, race_id: raceId, laps, results: rows });

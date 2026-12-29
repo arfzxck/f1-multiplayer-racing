@@ -1580,6 +1580,40 @@ console.log('Rejoining a race');
     for (const c of [...cs, stranger]) c.room.leave();
   });
 }
+// ---------------------------------------------------------------------------
+console.log('Key bindings');
+{
+  const K = await import('../src/game/Keys.js');
+  await test('keys: defaults; a key does one thing only; an action is never left without a key', () => {
+    const d = K.normalizeKeys(undefined);
+    assert.deepEqual(d.up, ['KeyW', 'ArrowUp']);
+    assert.equal(K.keyMap(d).Space, 'handbrake');
+    // Put W on boost: it leaves Accelerate, which keeps its arrow key.
+    const k1 = K.assignKey(d, 'boost', 0, 'KeyW');
+    assert.equal(K.keyMap(k1).KeyW, 'boost');
+    assert.deepEqual(k1.up, [null, 'ArrowUp']);
+    // Camera has one key; give C to Pause: Camera gets Pause's old key instead of none.
+    const k2 = K.assignKey(d, 'pause', 0, 'KeyC');
+    assert.equal(k2.pause[0], 'KeyC');
+    assert.deepEqual(k2.camera, ['KeyP', null], 'swapped');
+    // Every action still has a key and no key is used twice.
+    for (const k of [k1, k2]) {
+      const all = Object.values(k).flat().filter(Boolean);
+      assert.equal(new Set(all).size, all.length);
+      for (const id of K.ACTION_IDS) assert.ok(k[id][0] || k[id][1], id);
+    }
+  });
+  await test('keys: reserved keys are refused, and broken saved settings fall back to the defaults', () => {
+    const d = K.normalizeKeys({});
+    for (const code of ['Escape', 'Tab', 'Digit3', 'F5', 'MetaLeft']) assert.equal(K.assignKey(d, 'up', 0, code), d, code);
+    const bad = K.normalizeKeys({ up: ['Escape', 7], down: 'nope', left: ['KeyQ', 'KeyQ'] });
+    assert.deepEqual(bad.up, ['KeyW', 'ArrowUp'], 'nothing usable: defaults');
+    assert.deepEqual(bad.down, ['KeyS', 'ArrowDown']);
+    assert.deepEqual(bad.left, ['KeyQ', null], 'no key twice');
+    assert.equal(K.keyName('ArrowLeft'), '←');
+    assert.equal(K.keyName('KeyQ'), 'Q');
+  });
+}
 await test('a hard race is at least two laps', () => {
   const t = new Track('suzuka');
   const race = new RaceManager(t);
