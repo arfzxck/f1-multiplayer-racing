@@ -81,5 +81,13 @@ alter table public.rooms        add  constraint rooms_laps_check        check (l
 alter table public.race_results drop constraint if exists race_results_laps_check;
 alter table public.race_results add  constraint race_results_laps_check check (laps between 1 and 50);
 
+-- Table access. Newer Supabase projects no longer give the API roles access to new tables
+-- by themselves: without these lines every request is refused with "permission denied".
+-- The website (anon) may only read and add, as the policies above allow; the leaderboard's
+-- Edge Function uses the server role.
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert on public.rooms, public.race_results, public.lap_records to anon, authenticated;
+grant select, insert on public.rooms, public.race_results, public.lap_records to service_role;
+
 -- Optional housekeeping for the leaderboard, run by hand whenever you like:
 --   delete from public.lap_records where created_at < now() - interval '365 days';
