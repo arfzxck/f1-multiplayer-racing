@@ -163,3 +163,8 @@ export const RACE = {
   CLAIM_TOLERANCE_MS: 1500,
   MAX_CLAIM_LEAD_MS: 2500,
 };
+
+// Qualifying before a VS AI race: an out lap from the grid, then two timed laps. Every car
+// is on the circuit at once and they pass through each other; the faster timed lap sets
+// the grid place.
+export const QUALI = { LAPS: 3 };

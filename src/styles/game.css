@@ -5,6 +5,8 @@
 .hud-cell:last-child { border-right: none; }
 .hud-cell small { display: block; color: var(--dim); font-size: 10px; font-weight: 700; letter-spacing: 0.18em; }
 .hud-cell b { font-family: var(--display); font-weight: 400; font-size: 26px; line-height: 1; }
+#hud-delta.ahead { color: #3ddc84; }
+#hud-delta.behind { color: #ff5a5a; }
 .hud-cell span { color: var(--silver); font-weight: 700; font-size: 14px; margin-left: 2px; }
 .hud-cell.wide b { font-size: 21px; display: inline-block; min-width: 108px; }
 .hud-tools { position: absolute; top: calc(10px + var(--safe-t)); left: calc(10px + var(--safe-l)); display: flex; gap: 6px; align-items: center; }

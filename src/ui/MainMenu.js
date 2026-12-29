@@ -1,8 +1,9 @@
+import { loadGhost } from '../game/Ghost.js';
 import { COLORS, DESIGNS, LAP_OPTIONS, colorById } from '../utils/Constants.js';
 import { AI_LEVELS, aiLevel } from '../game/AIDriver.js';
 import { trackDef } from '../game/Tracks.js';
 import { buildMapPicker, buildModePicker, buildPicker, buildWeatherPicker } from './MapPicker.js';
-import { sanitizeName } from '../utils/Helpers.js';
+import { formatTime, sanitizeName } from '../utils/Helpers.js';
 import { saveProfile, saveSettings } from '../utils/Storage.js';
 import { drawCarShape, paintCarPreview } from '../game/CarSprites.js';
 import { paint3D, previewsReady } from './CarPreview3D.js';
@@ -278,6 +279,7 @@ export function initMenu(app) {
     const track = trackDef(s.map);
     $('#solo-mode-note').textContent = s.mode === 'extreme' ? 'Extreme: 10 to 50 laps. Tyres last 4 laps: after that your top speed drops to 90%, then 5% more on every lap until you pit.' : s.mode === 'hard' ? 'Hard: one pit stop is compulsory, with a tyre-change game.' : 'Normal: a straight race, no pit stop.';
     showLaps();
+    ghostNote();
     $('#ai-summary').textContent = (soloVsAi ? 'You against five computer drivers on ' : 'On your own on ') + track.name + '.';
   };
   const pickMap = (id) => {
@@ -289,7 +291,10 @@ export function initMenu(app) {
   // Creating a room: the circuit and mode it starts with.
   const renderCreateMap = buildMapPicker($('#create-map'), () => s.map, () => true, pickMap);
   const renderCreateMode = buildModePicker($('#create-mode'), () => s.mode, () => true, (id) => pick('mode')(id));
-  const renderWeather = buildWeatherPicker($('#solo-weather'), () => s.weather, () => true, pick('weather'));
+  const renderWeather = buildWeatherPicker($('#solo-weather'), () => s.weather, () => true, (id) => {
+    pick('weather')(id);
+    ghostNote();
+  });
   const renderCreateWeather = buildWeatherPicker($('#create-weather'), () => s.weather, () => true, pick('weather'));
   const renderMode = buildModePicker($('#solo-mode'), () => s.mode, () => true, (id) => {
     pick('mode')(id);
@@ -299,6 +304,21 @@ export function initMenu(app) {
     saveSettings(s);
     renderAiLaps();
     lockLaps();
+  });
+  const ONOFF = [
+    { id: 'off', name: 'Off', blurb: '' },
+    { id: 'on', name: 'On', blurb: '' },
+  ];
+  const renderQuali = buildPicker($('#solo-quali'), ONOFF, () => s.quali, () => true, pick('quali'));
+  const ghostNote = () => {
+    const g = loadGhost(s.map, s.weather);
+    $('#solo-ghost-note').textContent = g
+      ? `A see-through car drives your best lap here (${formatTime(g.lapMs)}) from each line crossing, and the gap to it is shown.`
+      : 'No lap saved here in these conditions yet: your best lap becomes the ghost.';
+  };
+  const renderGhost = buildPicker($('#solo-ghost'), ONOFF, () => s.ghost, () => true, (id) => {
+    pick('ghost')(id);
+    ghostNote();
   });
   $('#btn-vsai-start').addEventListener('click', () => {
     app.audio.unlock();
@@ -311,6 +331,11 @@ export function initMenu(app) {
     $('#solo-title').textContent = vsAi ? 'VS AI' : 'Practice Laps';
     $('#btn-vsai-start span').textContent = vsAi ? 'Start Race' : 'Start Practice';
     $('#ai-level-field').classList.toggle('hidden', !vsAi);
+    $('#solo-quali-field').classList.toggle('hidden', !vsAi);
+    $('#solo-ghost-field').classList.toggle('hidden', vsAi);
+    renderQuali();
+    renderGhost();
+    ghostNote();
     renderAiColors();
     renderAiDesigns();
     renderMap();

@@ -194,6 +194,7 @@ export class GameEngine {
       camera.follow(car, dt, renderer.vw, renderer.vh);
 
       const rt = race.raceTime();
+      this._ghost(race, me, rt, view);
       if (race.phase === 'countdown') {
         const c = Math.ceil(-rt / 1000);
         view.lights = { red: c <= 3 ? 4 - c : 0, green: false };
@@ -234,6 +235,31 @@ export class GameEngine {
       renderer.render(view, { mode: app.settings.camera, dt, focus: race.me.car, weather, cue });
     }
     if (this.onFrame) this.onFrame(dt);
+  }
+
+  /**
+   * Practice with a ghost: from each of my line crossings it drives my best lap here again,
+   * see-through, and race.ghostDelta is my time against it at the same point of the lap.
+   */
+  _ghost(race, me, rt, view) {
+    const gh = race.ghost;
+    const ct = me.tracker.crossTimes;
+    race.ghostDelta = null;
+    if (!gh || race.phase !== 'racing' || me.finished || !ct.length || race.paused) {
+      if (gh && race.paused && this._ghostCar) view.cars.push(this._ghostCar);
+      return;
+    }
+    const into = Math.min(rt, race.simT) - ct[ct.length - 1];
+    this._ghostCar = null;
+    if (gh.at(into)) {
+      this._ghostCar = { car: gh.car, isMe: false, connected: false, label: gh.car.name };
+      view.cars.push(this._ghostCar);
+    }
+    // My distance into the lap (the line is at s = 0).
+    const L = this.track.length;
+    let d = me.car.near.s;
+    if (d > L * 0.75 && into < 8000) d -= L;
+    if (into < gh.lapMs + 2000) race.ghostDelta = into - gh.timeAt(d);
   }
 
   /** Feeds the sounds around the player's car: kerbs, grass, wind and the nearest engines. */

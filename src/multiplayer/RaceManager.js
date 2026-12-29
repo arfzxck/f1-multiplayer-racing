@@ -1,4 +1,4 @@
-import { COLOR_IDS, DESIGN_IDS, EXTREME, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, RACE, WEATHER_IDS, WET, fixLaps, tyreSpeed } from '../utils/Constants.js';
+import { COLOR_IDS, DESIGN_IDS, EXTREME, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, QUALI, RACE, WEATHER_IDS, WET, fixLaps, tyreSpeed } from '../utils/Constants.js';
 import { Emitter, clamp, now, randomId, sanitizeName, shuffle, wrapAngle } from '../utils/Helpers.js';
 import { Car } from '../game/Car.js';
 import { stepCar } from '../game/Physics.js';
@@ -9,6 +9,17 @@ import { LapTracker } from '../game/LapManager.js';
 import { TRACK_IDS } from '../game/Tracks.js';
 import { AI_IDS, AI_NAMES, aiInput, makeAI } from '../game/AIDriver.js';
 import { SnapshotBuffer, decodeState, encodeState } from './NetworkSync.js';
+
+/** Qualifying: the best timed lap (the first lap, from the grid, is the out lap), or null. */
+export function qualiLap(tracker) {
+  const ct = tracker.crossTimes;
+  let best = null;
+  for (let i = 2; i < ct.length; i++) {
+    const d = ct[i] - ct[i - 1];
+    if (best === null || d < best) best = d;
+  }
+  return best;
+}
 
 const FIXED_MS = PHYS.FIXED_DT * 1000;
 const NO_INPUT = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false };
@@ -42,6 +53,9 @@ export class RaceManager extends Emitter {
     // VS AI: cars touch and the computer drivers race in traffic. Off, every car drives
     // through the others as if alone on the track (used to measure clean-air pace).
     this.contact = true;
+    this.session = 'race'; // or 'quali': qualifying before a VS AI race
+    this.ghost = null; // practice: a GhostPlayer of my best lap here
+    this.ghostDelta = null;
     this.results = null;
     this.raceId = null;
     this.laps = 0;
@@ -105,10 +119,14 @@ export class RaceManager extends Emitter {
    * No network: practice alone, or with `aiLevel` a race against five computer drivers
    * of that level, simulated on this machine.
    */
-  startSolo(profile, laps, map = this.track.id, mode = 'normal', aiLevel = null, weather = 'day') {
+  startSolo(profile, laps, map = this.track.id, mode = 'normal', aiLevel = null, weather = 'day', opts = {}) {
     const id = 'solo';
-    let grid = [{ id, name: profile.name, color: profile.color, design: profile.design }];
-    if (AI_IDS.includes(aiLevel)) {
+    const meRow = { id, name: profile.name, color: profile.color, design: profile.design };
+    let grid = [meRow];
+    if (Array.isArray(opts.grid) && AI_IDS.includes(aiLevel)) {
+      // The race after qualifying: the same drivers, in the order they qualified.
+      grid = opts.grid.map((g) => (g.id === id ? meRow : { ...g, ai: aiLevel }));
+    } else if (AI_IDS.includes(aiLevel)) {
       const colors = shuffle(COLOR_IDS.filter((c) => c !== profile.color));
       const names = shuffle(AI_NAMES.slice());
       for (let i = 0; i < MAX_PLAYERS - 1; i++) {
@@ -116,7 +134,17 @@ export class RaceManager extends Emitter {
       }
       grid = shuffle(grid);
     }
-    this._begin({ r: randomId(5), laps, map, mode, weather, grid }, this.clock() + 4200, id);
+    const quali = !!opts.quali && grid.length > 1;
+    // Qualifying is a plain session: no pit stop owed, no tyre wear.
+    const msg = { r: randomId(5), laps: quali ? QUALI.LAPS : laps, map, mode: quali ? 'normal' : mode, weather, grid };
+    if (quali) msg.session = 'quali';
+    this._begin(msg, this.clock() + 4200, id);
+  }
+
+  /** After qualifying: the grid for the race, pole first (each driver's row from the session). */
+  qualifiedGrid() {
+    if (this.session !== 'quali' || !this.results || !this.grid) return null;
+    return this.results.map((r) => this.grid.find((g) => g.id === r.id)).filter(Boolean);
   }
 
   _onStart(d, from) {
@@ -137,7 +165,11 @@ export class RaceManager extends Emitter {
 
   _begin(msg, localStart, myId) {
     this.raceId = msg.r;
-    this.startMsg = msg; // kept, so a driver who drops out can be sent the race again
+    this.startMsg = msg;
+    // Qualifying only exists in a race against the computer.
+    this.session = msg.session === 'quali' && myId === 'solo' ? 'quali' : 'race';
+    this.grid = msg.grid.map((g) => ({ ...g }));
+    this.ghost = null; // practice sets its ghost after the start // kept, so a driver who drops out can be sent the race again
     // Everyone races on the circuit the host announced.
     if (TRACK_IDS.includes(msg.map) && msg.map !== this.track.id) this.track.load(msg.map);
     this.mode = MODE_IDS.includes(msg.mode) && this.track.pit ? msg.mode : 'normal';
@@ -290,7 +322,7 @@ export class RaceManager extends Emitter {
         this._stepMe(this.simT + FIXED_MS);
         if (this.aiCount) {
           for (const e of this.entries.values()) if (e.ai) this._stepAI(e, this.simT + FIXED_MS);
-          if (this.contact) this._contacts();
+          if (this.contact && this.session !== 'quali') this._contacts();
         }
         this.simT += FIXED_MS;
         steps++;
@@ -379,7 +411,8 @@ export class RaceManager extends Emitter {
   _stepAI(e, simT) {
     const car = e.car;
     const st = e.pit;
-    const field = this.contact ? this._field || (this._field = [...this.entries.values()]) : null;
+    // In qualifying the cars pass through each other, so a computer driver ignores the others.
+    const field = this.contact && this.session !== 'quali' ? this._field || (this._field = [...this.entries.values()]) : null;
     let inp = aiInput(e, this.track, field, { mode: this.mode, laps: this.laps, dt: PHYS.FIXED_DT, ghosts: true });
     // After the flag it keeps steering round the track but slows right down.
     if (e.finished) inp = { throttle: car.vf < 110 ? 0.4 : 0, brake: car.vf > 150 ? 0.5 : 0, steer: inp.steer, handbrake: false, boost: false };
@@ -754,7 +787,9 @@ export class RaceManager extends Emitter {
     if (!this.endPending) {
       let all = true;
       for (const e of this.entries.values()) if (!e.finished && !e.dnf) all = false;
-      const graceOver = this.firstFinish !== null && rt > this.firstFinish + RACE.FINISH_GRACE_MS;
+      // Qualifying runs until I have done my laps (the others get the usual time after that).
+      const ref = this.session === 'quali' ? (this.me.finished ? this.me.finishTime : null) : this.firstFinish;
+      const graceOver = ref !== null && rt > ref + RACE.FINISH_GRACE_MS;
       if (!all && !graceOver) return;
       this.endPending = t;
       if (!this.room || this.room.isHost) {
@@ -784,6 +819,26 @@ export class RaceManager extends Emitter {
   _end() {
     if (this.phase !== 'racing') return;
     const table = this.standings();
+    if (this.session === 'quali') {
+      const pole = table[0]?.quali ?? null;
+      this.results = table.map((s, i) => ({
+        id: s.id,
+        name: s.name,
+        color: s.color,
+        design: s.design,
+        pos: i + 1,
+        finished: s.quali !== null,
+        dnf: false,
+        time: s.quali !== null ? Math.round(s.quali) : null,
+        gap: s.quali !== null && pole !== null && i > 0 ? Math.round(s.quali - pole) : null,
+        laps: Math.min(this.laps, s.lapsCompleted),
+        bestLap: s.bestLap,
+        isMe: s.isMe,
+      }));
+      this.phase = 'ended';
+      this.emit('end', this.results);
+      return;
+    }
     const winner = table.find((s) => s.finished);
     this.results = table.map((s, i) => ({
       id: s.id,
@@ -826,8 +881,14 @@ export class RaceManager extends Emitter {
         lap: clamp(e.tracker.crossings, 1, this.laps),
         lapFraction: clamp((e.tracker.progress - e.tracker.lapsCompleted * this.track.length) / this.track.length, 0, 1),
         bestLap: e.tracker.bestLap(),
+        quali: this.session === 'quali' ? qualiLap(e.tracker) : null,
         slot: e.slot,
       });
+    }
+    if (this.session === 'quali') {
+      // Qualifying order: the best timed lap; drivers without one yet by distance.
+      rows.sort((a, b) => (a.quali === null) - (b.quali === null) || (a.quali ?? 0) - (b.quali ?? 0) || b.progress - a.progress || a.slot - b.slot);
+      return rows;
     }
     const hostRank = (id) => {
       const i = this.hostOrder ? this.hostOrder.indexOf(id) : -1;

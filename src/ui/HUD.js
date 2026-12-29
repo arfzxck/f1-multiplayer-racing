@@ -100,6 +100,8 @@ export function initHUD(app) {
   let bannerTimer = null;
   let lightsTimer = null;
   let lastLap = null;
+  const deltaCell = $('#hud-delta-cell');
+  const deltaEl = $('#hud-delta');
   let wrongWay = 0;
   let wrongShown = false;
 
@@ -167,6 +169,13 @@ export function initHUD(app) {
     const rt = race.raceTime();
 
     el.time.textContent = formatTime(me.finished ? me.finishTime : Math.max(0, rt));
+    // Practice with a ghost: ahead of my best lap (green, minus) or behind it (red, plus).
+    const dl = race.ghostDelta;
+    deltaCell.classList.toggle('hidden', dl === null);
+    if (dl !== null) {
+      deltaEl.textContent = (dl < 0 ? '−' : '+') + (Math.abs(dl) / 1000).toFixed(2);
+      deltaEl.className = dl < 0 ? 'ahead' : 'behind';
+    }
     const kmh = speedToKmh(car.speed);
     el.speed.textContent = kmh;
     el.arc.style.strokeDashoffset = String(ARC * (1 - clamp(car.speed / PHYS.VTOP_BOOST, 0, 1)));

@@ -1581,6 +1581,154 @@ console.log('Rejoining a race');
   });
 }
 // ---------------------------------------------------------------------------
+console.log('Qualifying and the practice ghost');
+{
+  const { qualiLap } = await import('../src/multiplayer/RaceManager.js');
+  const G = await import('../src/game/Ghost.js');
+  await test('qualifying: an out lap and two timed laps, the grid in lap-time order, and the race starts from it', () => {
+    const t = new Track('monaco');
+    const race = new RaceManager(t);
+    let now = 7_000_000;
+    race.clock = () => now;
+    let results = null;
+    let impacts = 0;
+    race.on('end', (r) => (results = r));
+    race.on('impact', () => impacts++);
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 5, 'monaco', 'hard', 'hard', 'day', { quali: true });
+    assert.equal(race.session, 'quali');
+    assert.equal(race.laps, 3, 'three laps');
+    assert.equal(race.mode, 'normal', 'no pit stop owed in qualifying');
+    const drive = makePitBot(race, t, () => true, 0.9);
+    for (let i = 0; i < 400 * 60 && !results; i++) {
+      now += TICK;
+      race.input = drive();
+      race.update();
+    }
+    assert.ok(results, 'the session ended');
+    assert.equal(results.length, 6);
+    assert.equal(impacts, 0, 'the cars pass through each other');
+    for (const r of results) {
+      const e = race.entries.get(r.id);
+      const ct = e.tracker.crossTimes;
+      if (r.time === null) continue;
+      // Only laps 2 and 3 count: the first is from the grid.
+      const timed = ct.slice(2).map((x, i) => x - ct[i + 1]);
+      assert.equal(r.time, Math.round(Math.min(...timed)), r.name);
+      assert.equal(r.time, Math.round(qualiLap(e.tracker)));
+    }
+    const times = results.filter((r) => r.time !== null).map((r) => r.time);
+    assert.ok(times.length >= 5, 'nearly everyone set a time');
+    assert.deepEqual(times, times.slice().sort((a, b) => a - b), 'fastest first');
+    assert.ok(results.find((r) => r.isMe).time > 0, 'my timed lap is there');
+    const grid = race.qualifiedGrid();
+    assert.deepEqual(grid.map((g) => g.id), results.map((r) => r.id));
+    const names = new Map([...race.entries.values()].map((e) => [e.id, e.car.name]));
+    // The race itself: same drivers, pole sitter in slot 0, and the mode asked for.
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 3, 'monaco', 'hard', 'hard', 'day', { grid });
+    assert.equal(race.session, 'race');
+    assert.equal(race.mode, 'hard');
+    assert.equal(race.laps, 3);
+    for (const e of race.entries.values()) {
+      assert.equal(e.slot, grid.findIndex((g) => g.id === e.id), 'grid place');
+      assert.equal(e.car.name, names.get(e.id));
+      if (!e.isMe) assert.equal(e.ai.cfg.id, 'hard');
+    }
+    assert.equal(race.qualifiedGrid(), null, 'no grid from a race');
+  });
+  await test('qualifying waits for a slow driver: it ends when I have done my laps', () => {
+    const t = new Track('monaco');
+    const race = new RaceManager(t);
+    let now = 8_000_000;
+    race.clock = () => now;
+    let results = null;
+    race.on('end', (r) => (results = r));
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 3, 'monaco', 'normal', 'pro', 'day', { quali: true });
+    const drive = makePitBot(race, t, () => true, 0.6);
+    let firstAi = null;
+    for (let i = 0; i < 600 * 60 && !results; i++) {
+      now += TICK;
+      race.input = drive();
+      race.update();
+      if (firstAi === null && race.firstFinish !== null && !race.me.finished) firstAi = race.raceTime();
+    }
+    assert.ok(results && race.me.finished, 'I finished my laps');
+    assert.ok(firstAi !== null, 'a computer driver finished its laps first');
+    console.log(`       (I finished ${((race.me.finishTime - firstAi) / 1000).toFixed(1)} s after the first computer driver)`);
+    assert.ok(results.find((r) => r.isMe).time !== null);
+  });
+
+  // A practice session to take the ghost from.
+  const log = soloRace('monaco', 'normal', 3);
+  const race = log.race;
+  const tr = log.track;
+  const ct = race.me.tracker.crossTimes;
+  const memStore = () => {
+    const m = new Map();
+    return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m };
+  };
+  await test('ghost: the best lap is kept compactly and driven again where the car really was', () => {
+    assert.ok(ct.length >= 4);
+    const from = ct[2];
+    const to = ct[3];
+    const g = G.makeGhost(race.recorder, tr, from, to, 'day');
+    assert.ok(g && G.validGhost(g, 'monaco', 'day'));
+    assert.equal(g.lapMs, Math.round(to - from));
+    const frames = g.f.length / 6;
+    assert.ok(Math.abs(frames - (to - from) / 100) < 4, `about ten positions a second (${frames})`);
+    assert.ok(JSON.stringify(g).length < 30000, 'small enough to keep in the browser');
+    // Against the recorder: the ghost car is where the real car was, at every moment of the lap.
+    const clip = race.recorder.clip(from, to);
+    const k = clip.cars.findIndex((c) => c.isMe);
+    const p = new G.GhostPlayer(g);
+    let worst = 0;
+    for (let j = 0; j < clip.t.length; j++) {
+      const ms = clip.t[j] - from;
+      if (ms < 0 || ms > to - from) continue;
+      assert.ok(p.at(ms));
+      const o = (j * clip.cars.length + k) * 8;
+      worst = Math.max(worst, Math.hypot(p.car.x - clip.d[o], p.car.y - clip.d[o + 1]));
+    }
+    assert.ok(worst < 16, `within 2 m of the real car (worst ${(worst / 8).toFixed(2)} m)`);
+    assert.equal(p.at(to - from + 1000), false, 'gone after its lap');
+    // Its own lap against itself is level all the way round.
+    let off = 0;
+    for (let j = 0; j < frames; j++) off = Math.max(off, Math.abs(p.timeAt(g.f[j * 6 + 5]) - g.f[j * 6]));
+    assert.ok(off < 120, `gap to itself under 0.12 s (${off.toFixed(0)} ms)`);
+    assert.ok(Math.abs(p.timeAt(tr.length) - g.lapMs) < 1, 'the full lap is its lap time');
+  });
+  await test('ghost: a faster lap replaces it, a slower one does not; damaged or foreign ghosts are not used', () => {
+    const st = memStore();
+    const laps = [1, 2, 3].map((i) => G.makeGhost(race.recorder, tr, ct[i - 1], ct[i], 'day')).filter(Boolean);
+    assert.equal(laps.length, 3);
+    const byTime = laps.slice().sort((a, b) => a.lapMs - b.lapMs);
+    assert.ok(G.saveGhost(byTime[2], st));
+    assert.ok(G.saveGhost(byTime[0], st), 'faster: kept');
+    assert.equal(G.saveGhost(byTime[1], st), false, 'slower: not kept');
+    assert.equal(G.loadGhost('monaco', 'day', st).lapMs, byTime[0].lapMs);
+    assert.equal(G.loadGhost('monaco', 'rain', st), null, 'each condition has its own');
+    assert.equal(G.loadGhost('suzuka', 'day', st), null);
+    st.setItem(G.GHOST.KEY + 'monaco.day', '{"v":1,"track":"monaco","weather":"day","lapMs":5,"f":[1,2,"x"]}');
+    assert.equal(G.loadGhost('monaco', 'day', st), null, 'damaged');
+    st.setItem(G.GHOST.KEY + 'monaco.day', 'not json');
+    assert.equal(G.loadGhost('monaco', 'day', st), null);
+    // Storage full: the other ghosts make room.
+    const full = memStore();
+    full.setItem(G.GHOST.KEY + 'spa.day', 'x');
+    const set = full.setItem;
+    let fail = true;
+    full.setItem = (k2, v) => {
+      if (fail && k2.endsWith('monaco.day')) {
+        fail = false;
+        throw new Error('QuotaExceededError');
+      }
+      set(k2, v);
+    };
+    assert.ok(G.saveGhost(byTime[0], full));
+    assert.equal(full.getItem(G.GHOST.KEY + 'spa.day'), null);
+    assert.ok(G.loadGhost('monaco', 'day', full));
+  });
+}
+
 console.log('Key bindings');
 {
   const K = await import('../src/game/Keys.js');

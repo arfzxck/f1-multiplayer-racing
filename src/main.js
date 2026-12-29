@@ -13,7 +13,7 @@ import { Input } from './game/Input.js';
 import { GameEngine } from './game/GameEngine.js';
 import { AudioManager } from './audio/AudioManager.js';
 import { RoomManager, newPlayerId } from './multiplayer/RoomManager.js';
-import { RaceManager } from './multiplayer/RaceManager.js';
+import { RaceManager, qualiLap } from './multiplayer/RaceManager.js';
 import { gridCandidates, normalizeCode, notReady, raceInProgress } from './multiplayer/PlayerManager.js';
 import { SupabaseTransport, getSupabase, isSupabaseConfigured, saveResults, saveRoom, supabaseConfigProblem } from './multiplayer/SupabaseClient.js';
 import { LocalTransport } from './multiplayer/LocalTransport.js';
@@ -26,6 +26,7 @@ import { initSettings } from './ui/Settings.js';
 import { initPitGame } from './ui/PitGame.js';
 import { initChat } from './ui/Chat.js';
 import { replayWindow } from './game/Replay.js';
+import { GhostPlayer, loadGhost, makeGhost, saveGhost } from './game/Ghost.js';
 import { initRecords } from './ui/RecordsScreen.js';
 import { localBoard, makeRecord, saveLocal, sendRecord } from './multiplayer/Records.js';
 
@@ -314,7 +315,7 @@ app.hostStart = () => {
 
 app.rematch = () => {
   app.audio.play('click');
-  if (app.solo) return app.startPractice();
+  if (app.solo) return app.race.session === 'quali' ? app.startQualifiedRace() : app.startPractice();
   const room = app.room;
   if (!room) return;
   if (room.isHost) {
@@ -343,7 +344,20 @@ app.startPractice = (vsAi = app.soloVsAi) => {
   app.soloVsAi = !!vsAi;
   const name = app.profile.name.trim() || 'You';
   const laps = app.settings.mode === 'extreme' ? app.settings.xLaps : vsAi ? app.settings.aiLaps : 3;
-  app.race.startSolo({ ...app.profile, name }, laps, app.settings.map, app.settings.mode, vsAi ? app.settings.ai : null, app.settings.weather);
+  const quali = vsAi && app.settings.quali === 'on';
+  app.race.startSolo({ ...app.profile, name }, laps, app.settings.map, app.settings.mode, vsAi ? app.settings.ai : null, app.settings.weather, { quali });
+  if (!vsAi && app.settings.ghost === 'on') setGhost(loadGhost(app.track.id, app.race.weather));
+};
+const setGhost = (g) => (app.race.ghost = g ? new GhostPlayer(g) : null);
+
+// After qualifying: the race itself, from the grid places of the session.
+app.startQualifiedRace = () => {
+  const grid = app.race.qualifiedGrid();
+  if (!grid) return app.startPractice(true);
+  app.audio.unlock();
+  const name = app.profile.name.trim() || 'You';
+  const laps = app.settings.mode === 'extreme' ? app.settings.xLaps : app.settings.aiLaps;
+  app.race.startSolo({ ...app.profile, name }, laps, app.settings.map, app.settings.mode, app.settings.ai, app.settings.weather, { grid });
 };
 
 // ---------------------------------------------------------------------------
@@ -353,7 +367,11 @@ const race = app.race;
 
 race.on('lap', () => renderPit());
 race.on('finish', () => renderPit());
-race.on('go', () => renderPit());
+race.on('go', () => {
+  renderPit();
+  if (race.session === 'quali') setTimeout(() => race.session === 'quali' && hud.banner('Qualifying', 'Out lap, then two timed laps: the faster one sets your grid place', 3500), 1500);
+  else if (race.ghost) setTimeout(() => race.ghost && hud.banner('Ghost', `Your best lap here: ${formatTime(race.ghost.lapMs)}`, 2500), 1500);
+});
 race.on('end', () => {
   pitGame.stop();
   renderPit();
@@ -384,6 +402,7 @@ race.on('go', () => {
 });
 race.on('lap', ({ lap, lapTime }) => {
   recordLap(lapTime);
+  keepGhost();
   hud.setLastLap(lapTime);
   app.audio.play('lap');
   if (lap === race.laps) hud.banner('Final lap', `Last lap ${formatTime(lapTime)}`);
@@ -392,10 +411,29 @@ race.on('lap', ({ lap, lapTime }) => {
 race.on('finish', ({ time, position }) => {
   app.audio.play('finish');
   const waiting = [...race.entries.values()].some((e) => !e.finished && !e.dnf);
-  hud.banner(`Finished P${position}`, waiting ? `${formatTime(time)} · waiting for the others` : formatTime(time), 0);
+  if (race.session === 'quali') {
+    const q = qualiLap(race.me.tracker);
+    hud.banner(`Qualifying P${position}`, (q ? `Best timed lap ${formatTime(q)}` : 'No timed lap') + (waiting ? ' · the others are finishing their laps' : ''), 0);
+  } else hud.banner(`Finished P${position}`, waiting ? `${formatTime(time)} · waiting for the others` : formatTime(time), 0);
   const ct = race.me.tracker.crossTimes;
-  if (ct.length >= 2) recordLap(ct[ct.length - 1] - ct[ct.length - 2]); // the last lap
+  if (ct.length >= 2) {
+    recordLap(ct[ct.length - 1] - ct[ct.length - 2]); // the last lap
+    keepGhost();
+  }
 });
+
+// My best lap at a circuit in each condition is kept as the practice ghost. A faster lap
+// replaces it, and in practice the new one drives from the next crossing on.
+function keepGhost() {
+  const ct = race.me.tracker.crossTimes;
+  if (ct.length < 2) return;
+  const from = ct[ct.length - 2];
+  const to = ct[ct.length - 1];
+  const old = loadGhost(app.track.id, race.weather);
+  if (old && old.lapMs <= to - from) return;
+  const g = makeGhost(race.recorder, app.track, from, to, race.weather);
+  if (g && saveGhost(g) && app.solo && !app.soloVsAi && app.settings.ghost === 'on' && race.session === 'race') setGhost(g);
+}
 
 // Lap records: every lap I complete is kept in this browser (the best ten per circuit);
 // the online leaderboard gets a lap when it beats my best of this session.
@@ -411,7 +449,7 @@ function recordLap(ms) {
     if (app.backend === 'supabase') getSupabase().then((sb) => sendRecord(sb, rec));
   }
 }
-race.on('playerFinish', (e) => toast(`${e.car.name} finished`));
+race.on('playerFinish', (e) => race.session !== 'quali' && toast(`${e.car.name} finished`));
 race.on('retired', (e) => toast(`${e.car.name} disconnected and is out of the race`));
 race.on('startedWithoutMe', () => toast('A race started without you. Get ready for the next one.'));
 race.on('rejoined', () => toast('Back in the race. Your car is where it was last seen.', 'good'));
@@ -426,7 +464,7 @@ race.on('end', (table) => {
     app.audio.setEngine(false);
     app.input.enabled = false;
     app.room?.setStatus('results', false);
-    results.show(table, laps);
+    results.show(table, laps, race.session);
     showScreen('results');
     const mine = table.find((r) => r.isMe);
     if (mine && mine.pos === 1 && mine.finished) app.audio.play('victory');

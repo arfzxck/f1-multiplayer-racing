@@ -90,6 +90,16 @@
                 <div id="ai-level" class="segmented"></div>
                 <small id="ai-level-note" class="hint"></small>
               </div>
+              <div class="field" id="solo-quali-field">
+                <span>Qualifying</span>
+                <div id="solo-quali" class="segmented"></div>
+                <small class="hint">On: an out lap and two timed laps with the computer drivers on track first; your faster lap sets your grid place.</small>
+              </div>
+              <div class="field" id="solo-ghost-field">
+                <span>Ghost</span>
+                <div id="solo-ghost" class="segmented"></div>
+                <small id="solo-ghost-note" class="hint"></small>
+              </div>
               <div class="field" id="ai-laps-field">
                 <span>Laps</span>
                 <div id="ai-laps" class="segmented"></div>
@@ -353,6 +363,7 @@
         <div class="hud-cell"><small>LAP</small><b id="hud-lap">1</b><span id="hud-laps">/3</span></div>
         <div class="hud-cell wide"><small>TIME</small><b id="hud-time">0:00.000</b></div>
         <div class="hud-cell wide optional"><small>LAST LAP</small><b id="hud-last">--</b></div>
+        <div id="hud-delta-cell" class="hud-cell wide hidden"><small>VS BEST</small><b id="hud-delta">--</b></div>
       </div>
       <div class="hud-tools">
         <button id="hud-mute" title="Mute">&#128266;</button>

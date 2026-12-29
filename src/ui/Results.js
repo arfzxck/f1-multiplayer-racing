@@ -9,10 +9,15 @@ export function initResults(app) {
   $('#btn-to-lobby').addEventListener('click', () => app.backToLobby());
   $('#btn-to-menu').addEventListener('click', () => app.leaveRoom());
 
-  function show(results, laps) {
+  let quali = false;
+  function show(results, laps, session = 'race') {
+    quali = session === 'quali';
     const winner = results[0];
     const line = $('#winner-line');
-    if (winner && winner.finished) line.innerHTML = `<em>${escapeHtml(winner.name)}</em> wins the race!`;
+    // "You" (a driver with no nickname) takes the verb without the s.
+    const you = winner && winner.isMe && winner.name === 'You';
+    if (quali) line.innerHTML = winner && winner.finished ? `<em>${escapeHtml(winner.name)}</em> ${you ? 'take' : 'takes'} pole position!` : 'Qualifying over';
+    else if (winner && winner.finished) line.innerHTML = `<em>${escapeHtml(winner.name)}</em> ${you ? 'win' : 'wins'} the race!`;
     else line.textContent = 'Race over';
 
     // Podium: 2nd, 1st, 3rd from left to right
@@ -37,8 +42,9 @@ export function initResults(app) {
     const body = $('#results-body');
     body.innerHTML = results
       .map((r) => {
-        const time = r.finished ? formatTime(r.time) : r.dnf ? '<span class="muted">Retired</span>' : '<span class="muted">Not finished</span>';
-        const gap = r.finished ? (r.pos === 1 ? '<span class="muted">Winner</span>' : formatGap(r.gap)) : '';
+        const none = quali ? 'No timed lap' : 'Not finished';
+        const time = r.finished ? formatTime(r.time) : r.dnf ? '<span class="muted">Retired</span>' : `<span class="muted">${none}</span>`;
+        const gap = r.finished ? (r.pos === 1 ? `<span class="muted">${quali ? 'Pole' : 'Winner'}</span>` : formatGap(r.gap)) : '';
         const best = r.bestLap ? formatTime(r.bestLap) : '<span class="muted">--</span>';
         return `<tr class="${r.isMe ? 'me' : ''}"><td>P${r.pos}</td>
           <td><span class="chip" style="background:${colorById(r.color).hex}"></span>${escapeHtml(r.name)}</td>
@@ -56,9 +62,9 @@ export function initResults(app) {
     const hint = $('#results-hint');
     $('#btn-to-lobby').classList.toggle('hidden', !room);
     if (!room) {
-      label.textContent = 'Race Again';
+      label.textContent = quali ? 'Start the race' : 'Race Again';
       rematch.disabled = false;
-      hint.textContent = '';
+      hint.textContent = quali ? 'You start from the grid place you qualified for.' : '';
       return;
     }
     const others = gridCandidates(room.players).filter((p) => p.id !== room.id).length;

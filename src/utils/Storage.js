@@ -36,6 +36,8 @@ export function loadSettings() {
     fullscreen: s.fullscreen === true,
     camera: s.camera === 'cockpit' ? 'cockpit' : 'chase',
     brakeMarker: s.brakeMarker === 'off' ? 'off' : 'on',
+    ghost: s.ghost === 'off' ? 'off' : 'on', // practice: race against my best lap
+    quali: s.quali === 'on' ? 'on' : 'off', // VS AI: qualifying sets the grid
     keys: normalizeKeys(s.keys),
     map: TRACK_IDS.includes(s.map) ? s.map : DEFAULT_TRACK,
     mode: MODE_IDS.includes(s.mode) ? s.mode : 'normal',
