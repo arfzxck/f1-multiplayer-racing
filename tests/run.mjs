@@ -1729,6 +1729,171 @@ console.log('Qualifying and the practice ghost');
   });
 }
 
+console.log('Changing conditions');
+{
+  const { rainStart } = await import('../src/multiplayer/RaceManager.js');
+  const { RAIN, WET } = await import('../src/utils/Constants.js');
+  await test('changing conditions: the rain point is sent with the start, so every driver gets wet at the same moment', () => {
+    const a = new RaceManager(new Track('suzuka'));
+    a.clock = () => 1;
+    a.startSolo({ name: 'A', color: 'teal', design: 'arrow' }, 5, 'monaco', 'normal', null, 'changing');
+    const share = a.startMsg.rain;
+    assert.ok(share >= RAIN.FROM && share <= RAIN.TO, `share ${share}`);
+    assert.equal(a.rainAt, rainStart(share, 5, a.track.length), 'worked out on the circuit of the race (Monaco, not the one loaded before)');
+    assert.equal(a.track.id, 'monaco');
+    const b = new RaceManager(new Track('spa'));
+    b.clock = () => 1;
+    b._begin(a.startMsg, 5000, 'solo');
+    assert.equal(b.rainAt, a.rainAt, 'same moment on another machine');
+    assert.equal(b.wetness, 0, 'dry at the start');
+    for (const w of ['day', 'night', 'rain']) {
+      a.startSolo({ name: 'A', color: 'teal', design: 'arrow' }, 3, 'monaco', 'normal', null, w);
+      assert.equal(a.rainAt, null, w);
+      assert.equal(a.startMsg.rain, undefined);
+    }
+  });
+  await test('changing conditions: dry, then the grip and brakes fall over 20 s; the rain comes mid-race and everyone finishes', () => {
+    const t = new Track('monaco');
+    const race = new RaceManager(t);
+    let now = 9_000_000;
+    race.clock = () => now;
+    let results = null;
+    let rains = 0;
+    race.on('end', (r) => (results = r));
+    race.on('rain', () => rains++);
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 3, 'monaco', 'normal', 'hard', 'changing');
+    const drive = makePitBot(race, t, () => true, 0.9);
+    const seen = [];
+    let lastGrip = 1;
+    let planWet = 0;
+    for (let i = 0; i < 500 * 60 && !results; i++) {
+      now += TICK;
+      race.input = drive();
+      race.update();
+      if (race.phase !== 'racing') continue;
+      const g = race.me.car.latK;
+      assert.ok(g <= lastGrip + 1e-9, 'grip only falls');
+      lastGrip = g;
+      const st = race.simT;
+      if (st < race.rainAt) assert.equal(g, 1);
+      if (st > race.rainAt + RAIN.RAMP_MS + 50) assert.ok(Math.abs(g - WET.GRIP) < 1e-9);
+      if (Math.abs(st - (race.rainAt + RAIN.RAMP_MS / 2)) < 10) seen.push(g);
+      for (const e of race.entries.values()) if (e.ai && race.wetness >= 0.5) planWet += e.ai.cfg === e.ai.wet ? 1 : -1000;
+    }
+    assert.ok(results, 'the race ended');
+    assert.equal(rains, 1, 'one rain message');
+    assert.ok(seen.length && Math.abs(seen[0] - (1 + WET.GRIP) / 2) < 0.01, 'halfway wet halfway through');
+    assert.ok(planWet > 0, 'computer drivers plan for the wet once it is wetter than dry');
+    const ai = [...race.entries.values()].filter((e) => e.ai);
+    for (const e of ai) assert.equal(e.car.latK, (e.ai.dry.lat || 1) * WET.GRIP, 'their own grip, cut for the rain');
+    assert.ok(results.filter((r) => r.finished).length === 6, 'all six finish');
+    const end = race.me.finishTime;
+    console.log(`       (rain at ${(race.rainAt / 1000).toFixed(1)} s of a ${(end / 1000).toFixed(1)} s race)`);
+    assert.ok(race.rainAt > end * 0.15 && race.rainAt < end * 0.8, 'the rain arrives during the race');
+    assert.equal(race.sky, 'rain');
+    assert.equal(race.lapWeather, 'rain');
+  });
+}
+
+console.log('Season');
+{
+  const S = await import('../src/multiplayer/Season.js');
+  const me = { name: 'Me', color: 'teal', design: 'arrow' };
+  const memStore = () => {
+    const m = new Map();
+    return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+  };
+  await test('season: the 2026 calendar in order, night races under lights, and a forecast for every round', () => {
+    const s = S.newSeason(me, { ai: 'hard', laps: 3, mode: 'hard', quali: true });
+    assert.equal(s.rounds.length, 22);
+    assert.equal(s.rounds[0], 'australia');
+    assert.equal(s.rounds.at(-1), 'abudhabi');
+    assert.ok(!s.rounds.includes('sepang') && !s.rounds.includes('nurburgring'));
+    s.rounds.forEach((id, i) => assert.equal(s.weather[i] === 'night', S.SEASON.NIGHT.includes(id), id));
+    assert.ok(s.weather.every((w) => ['day', 'night', 'rain', 'changing'].includes(w)));
+    assert.equal(s.drivers.length, 6);
+    assert.equal(new Set(s.drivers.map((d) => d.color)).size, 6, 'six colours');
+    assert.equal(s.drivers[0].id, 'solo');
+    assert.ok(S.validSeason(s));
+    const short = S.calendar('short');
+    assert.equal(short.length, 8);
+    assert.equal(short[0], 'australia');
+    assert.equal(short.at(-1), 'abudhabi');
+    assert.equal(new Set(short).size, 8, 'no circuit twice');
+    // Rough share of wet races over many seasons.
+    let wet = 0;
+    let n = 0;
+    for (let k = 0; k < 200; k++) for (const w of S.forecast(S.calendar())) if (w !== 'night') (n++, (wet += w !== 'day'));
+    assert.ok(wet / n > 0.22 && wet / n < 0.38, `about 30% of day races are wet or changing (${((wet / n) * 100).toFixed(0)}%)`);
+  });
+  await test('season: points 25-18-15-12-10-8, ties broken on wins, and a race counts once per round', () => {
+    let s = S.newSeason(me, { ai: 'easy', laps: 1, length: 'short' });
+    const ids = s.drivers.map((d) => d.id); // solo, ai1..ai5
+    const race = (order) => order.map((id) => ({ id }));
+    s = S.addResult(s, race(['ai1', 'solo', 'ai2', 'ai3', 'ai4', 'ai5']));
+    s = S.addResult(s, race(['solo', 'ai1', 'ai3', 'ai2', 'ai5', 'ai4']));
+    let t = S.standings(s);
+    // 25 + 18 each for me and ai1, with one win and one second place each.
+    assert.equal(t[0].points, 43);
+    assert.equal(t[1].points, 43);
+    s = S.addResult(s, race(['solo', 'ai2', 'ai1', 'ai3', 'ai4', 'ai5']));
+    t = S.standings(s);
+    assert.equal(t[0].id, 'solo');
+    assert.equal(t[0].points, 68);
+    assert.equal(t[0].wins, 2);
+    assert.equal(t[0].podiums, 3);
+    assert.equal(t[1].id, 'ai1');
+    assert.equal(t[1].points, 58);
+    assert.equal(t.reduce((a, r) => a + r.points, 0), 3 * 88, 'every race gives 88 points');
+    // Tie on points: the driver with more wins is ahead.
+    let u = S.newSeason(me, { length: 'short' });
+    u = S.addResult(u, race(['ai1', 'ai5', 'ai4', 'ai3', 'ai2', 'solo'])); // ai1 25, solo 8
+    u = S.addResult(u, race(['ai2', 'ai1', 'ai4', 'ai3', 'solo', 'ai5'])); // ai2 25+10=35... ai1 43
+    u = S.addResult(u, race(['ai2', 'ai3', 'ai4', 'ai5', 'ai1', 'solo'])); // ai2 60, ai1 53
+    const tt = S.standings(u);
+    assert.deepEqual(tt.slice(0, 2).map((r) => r.id), ['ai2', 'ai1']);
+    // Bad tables do not count; a finished season takes no more.
+    assert.equal(S.addResult(s, race(['solo', 'ai1'])), s, 'not the whole field');
+    assert.equal(S.addResult(s, race(['solo', 'solo', 'ai2', 'ai3', 'ai4', 'ai5'])), s, 'a driver twice');
+    assert.equal(S.addResult(s, race(['x', 'ai1', 'ai2', 'ai3', 'ai4', 'ai5'])), s, 'a stranger');
+    assert.equal(S.nextRound(s), 3);
+    while (!S.seasonOver(s)) s = S.addResult(s, race(ids));
+    assert.equal(s.results.length, 8);
+    assert.equal(S.addResult(s, race(ids)), s);
+    assert.equal(S.nextRound(s), null);
+  });
+  await test('season: kept in the browser; damaged data is not used', () => {
+    const st = memStore();
+    assert.equal(S.loadSeason(st), null);
+    const s = S.addResult(S.newSeason(me, {}), ['solo', 'ai1', 'ai2', 'ai3', 'ai4', 'ai5'].map((id) => ({ id })));
+    assert.ok(S.saveSeason(s, st));
+    assert.deepEqual(S.loadSeason(st), s);
+    S.saveSeason(null, st);
+    assert.equal(S.loadSeason(st), null, 'abandoned');
+    st.setItem(S.SEASON.KEY, JSON.stringify({ ...s, rounds: ['nowhere'] }));
+    assert.equal(S.loadSeason(st), null);
+    st.setItem(S.SEASON.KEY, JSON.stringify({ ...s, laps: 99 }));
+    assert.equal(S.loadSeason(st), null);
+    st.setItem(S.SEASON.KEY, '{oops');
+    assert.equal(S.loadSeason(st), null);
+  });
+  await test('season: a round is raced with the season drivers, and qualifying works with them', () => {
+    const s = S.newSeason(me, { ai: 'expert', laps: 2, mode: 'hard', quali: true });
+    const race = new RaceManager(new Track('suzuka'));
+    race.clock = () => 1;
+    race.startSolo(me, s.laps, s.rounds[0], s.mode, s.ai, s.weather[0], { grid: s.drivers, quali: true });
+    assert.equal(race.session, 'quali');
+    assert.equal(race.track.id, 'australia');
+    for (const d of s.drivers) {
+      const e = race.entries.get(d.id);
+      assert.ok(e, d.id);
+      assert.equal(e.car.color, d.color);
+      if (d.id !== 'solo') assert.equal(e.car.name, d.name);
+      if (d.id !== 'solo') assert.equal(e.ai.cfg.id, 'expert');
+    }
+  });
+}
+
 console.log('Key bindings');
 {
   const K = await import('../src/game/Keys.js');

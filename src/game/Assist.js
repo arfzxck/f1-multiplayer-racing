@@ -21,7 +21,9 @@ export const ASSIST_IDS = ASSISTS.map((a) => a.id);
 // A tidy driver: most of the road, some margin on grip and brakes.
 const PROFILE = { line: 0.6, grip: 0.74, brake: 0.74, top: 1 };
 
-const lineFor = (car, track) => racingLine(track, { ...PROFILE, lat: car.latK || 1, brake: PROFILE.brake * (car.brakeK || 1) });
+// Grip in steps of 0.05, so a track that is getting wet does not need a new line every frame.
+const step = (k) => Math.round((k || 1) * 20) / 20;
+const lineFor = (car, track) => racingLine(track, { ...PROFILE, lat: step(car.latK), brake: PROFILE.brake * step(car.brakeK) });
 
 /**
  * Where the player has to start braking for the next corner at the speed they are doing

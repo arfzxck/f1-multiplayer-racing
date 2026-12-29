@@ -1174,6 +1174,12 @@ export class Renderer3D {
     this._syncCue(o.mode === 'fly' ? null : o.cue, dt);
     const w = o.weather || 'day';
     if (w !== this.weather || (w === 'night' && this.lightsVersion !== this.track.version)) this._weather(w);
+    if (w === 'rain') {
+      // Rain that has only just started (changing conditions) is lighter.
+      const k = o.rainK ?? 1;
+      this.rain.material.opacity = 0.45 * k;
+      this.veil.material.opacity = 0.2 * k;
+    }
     this._syncCars(v.cars, dt, v.time, o.mode);
     this._syncEffects(v.effects);
 

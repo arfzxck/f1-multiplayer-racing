@@ -92,3 +92,12 @@ kbd.wide { width: 220px; } kbd.mid { width: 120px; border-color: #3aa0ff; }
 .key-btn.waiting { border-color: #ffd21a; color: #ffd21a; animation: rp-blink 1s infinite; }
 @keyframes rp-blink { 50% { opacity: 0.55; } }
 body.touch-ui .set-keys { display: none; }
+
+/* Season */
+.season { display: flex; flex-direction: column; gap: 14px; }
+.season-head { font-size: 15px; margin: 0; }
+.season-head em { color: var(--accent, #ffd23f); font-style: normal; font-weight: 700; }
+.season-cal { max-height: 46vh; overflow-y: auto; }
+.season-cal tr.next td { background: rgba(255, 210, 63, 0.12); }
+.season-cal tr.done td { opacity: 0.85; }
+.season-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }

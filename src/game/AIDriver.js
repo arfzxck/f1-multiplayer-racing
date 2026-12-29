@@ -42,9 +42,13 @@ export function makeAI(levelId, rnd = Math.random, laps = 3, trackId = null, wea
   const level = aiLevel(levelId);
   let cfg = level.tune && level.tune[trackId] ? { ...level, ...level.tune[trackId] } : level;
   // In the rain its car has less grip and braking, and it plans its corners for that.
-  if (weather === 'rain') cfg = { ...cfg, lat: (cfg.lat || 1) * WET.GRIP, brake: cfg.brake * WET.BRAKE };
+  const dry = cfg;
+  const wet = { ...cfg, lat: (cfg.lat || 1) * WET.GRIP, brake: cfg.brake * WET.BRAKE };
+  if (weather === 'rain') cfg = wet;
   return {
     cfg,
+    dry, // the profiles for a race whose conditions change
+    wet,
     rnd,
     // Small per-driver differences so a field of one level does not drive in formation.
     pace: 1 - rnd() * (cfg.id === 'pro' ? 0.012 : 0.035),

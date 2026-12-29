@@ -62,9 +62,10 @@ export function initResults(app) {
     const hint = $('#results-hint');
     $('#btn-to-lobby').classList.toggle('hidden', !room);
     if (!room) {
-      label.textContent = quali ? 'Start the race' : 'Race Again';
+      const season = app.season;
+      label.textContent = quali ? 'Start the race' : season ? 'Back to the season' : 'Race Again';
       rematch.disabled = false;
-      hint.textContent = quali ? 'You start from the grid place you qualified for.' : '';
+      hint.textContent = quali ? 'You start from the grid place you qualified for.' : season?.note || '';
       return;
     }
     const others = gridCandidates(room.players).filter((p) => p.id !== room.id).length;

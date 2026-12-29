@@ -1,4 +1,4 @@
-import { COLOR_IDS, DESIGN_IDS, EXTREME, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, QUALI, RACE, WEATHER_IDS, WET, fixLaps, tyreSpeed } from '../utils/Constants.js';
+import { COLOR_IDS, DESIGN_IDS, EXTREME, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, QUALI, RACE, RAIN, WEATHER_IDS, WET, fixLaps, tyreSpeed } from '../utils/Constants.js';
 import { Emitter, clamp, now, randomId, sanitizeName, shuffle, wrapAngle } from '../utils/Helpers.js';
 import { Car } from '../game/Car.js';
 import { stepCar } from '../game/Physics.js';
@@ -9,6 +9,16 @@ import { LapTracker } from '../game/LapManager.js';
 import { TRACK_IDS } from '../game/Tracks.js';
 import { AI_IDS, AI_NAMES, aiInput, makeAI } from '../game/AIDriver.js';
 import { SnapshotBuffer, decodeState, encodeState } from './NetworkSync.js';
+
+/**
+ * Changing conditions: when the rain starts, in race ms. Whoever starts the race picks a
+ * share of it (`msg.rain`) and sends it, so every car gets wet at the same moment. The
+ * expected race time is rough (an average of about 55% of the top speed): any point in
+ * the middle of the race will do.
+ */
+export function rainStart(share, laps, trackLength) {
+  return Math.round(((laps * trackLength) / (PHYS.VTOP * 0.55)) * 1000 * clamp(share, 0, 1));
+}
 
 /** Qualifying: the best timed lap (the first lap, from the grid, is the out lap), or null. */
 export function qualiLap(tracker) {
@@ -54,6 +64,8 @@ export class RaceManager extends Emitter {
     // through the others as if alone on the track (used to measure clean-air pace).
     this.contact = true;
     this.session = 'race'; // or 'quali': qualifying before a VS AI race
+    this.rainAt = null; // changing conditions: race ms when the rain starts
+    this.wetness = 0; // 0 dry .. 1 wet
     this.ghost = null; // practice: a GhostPlayer of my best lap here
     this.ghostDelta = null;
     this.results = null;
@@ -110,6 +122,7 @@ export class RaceManager extends Emitter {
     if (!this.room || !this.room.isHost || this.active) return false;
     const grid = shuffle(players.slice(0, MAX_PLAYERS)).map((p) => ({ id: p.id, name: p.name, color: p.color, design: p.design }));
     const msg = { r: randomId(5), laps, map, mode, weather, at: Math.round(this.clock() + RACE.COUNTDOWN_MS), grid };
+    this._addRain(msg);
     this.room.send('start', msg);
     this._begin(msg, msg.at, this.room.id);
     return true;
@@ -138,7 +151,12 @@ export class RaceManager extends Emitter {
     // Qualifying is a plain session: no pit stop owed, no tyre wear.
     const msg = { r: randomId(5), laps: quali ? QUALI.LAPS : laps, map, mode: quali ? 'normal' : mode, weather, grid };
     if (quali) msg.session = 'quali';
+    this._addRain(msg);
     this._begin(msg, this.clock() + 4200, id);
+  }
+
+  _addRain(msg) {
+    if (msg.weather === 'changing') msg.rain = Math.round((RAIN.FROM + Math.random() * (RAIN.TO - RAIN.FROM)) * 1000) / 1000;
   }
 
   /** After qualifying: the grid for the race, pole first (each driver's row from the session). */
@@ -178,6 +196,9 @@ export class RaceManager extends Emitter {
     // Everyone races in the conditions the host announced: in the rain every car has less grip.
     this.weather = WEATHER_IDS.includes(msg.weather) ? msg.weather : 'day';
     const wet = this.weather === 'rain';
+    // Changing conditions: dry until rainAt (race ms), then wet over RAIN.RAMP_MS.
+    this.rainAt = this.weather === 'changing' ? rainStart(Number.isFinite(msg.rain) ? msg.rain : 0.4, this.laps, this.track.length) : null;
+    this.wetness = wet ? 1 : 0;
     this.pit = { phase: 'none', request: false, stopT: 0, release: false };
     this.localStart = localStart;
     this.phase = 'countdown';
@@ -197,7 +218,7 @@ export class RaceManager extends Emitter {
       car.brakeK = wet ? WET.BRAKE : 1;
       const isMe = g.id === myId;
       // Computer drivers only exist in a solo race; a grid from the network cannot add any.
-      const ai = !isMe && myId === 'solo' && AI_IDS.includes(g.ai) ? makeAI(g.ai, Math.random, this.laps, this.track.id, this.weather) : null;
+      const ai = !isMe && myId === 'solo' && AI_IDS.includes(g.ai) ? makeAI(g.ai, Math.random, this.laps, this.track.id, wet ? 'rain' : 'day') : null;
       if (ai) {
         // The best computer drivers get a stronger engine and more cornering grip (already
         // cut for the rain in their profile).
@@ -319,6 +340,7 @@ export class RaceManager extends Emitter {
     if (this.phase === 'racing') {
       let steps = 0;
       while (this.simT + FIXED_MS <= rt && steps < 60) {
+        if (this.rainAt !== null) this._rain(this.simT + FIXED_MS);
         this._stepMe(this.simT + FIXED_MS);
         if (this.aiCount) {
           for (const e of this.entries.values()) if (e.ai) this._stepAI(e, this.simT + FIXED_MS);
@@ -357,6 +379,34 @@ export class RaceManager extends Emitter {
     }
 
     this._checkEnd(t, rt);
+  }
+
+  /** Changing conditions: the track gets wetter, and every car's grip and brakes with it. */
+  _rain(simT) {
+    const w = clamp((simT - this.rainAt) / RAIN.RAMP_MS, 0, 1);
+    if (w === this.wetness) return;
+    if (this.wetness === 0) this.emit('rain');
+    this.wetness = w;
+    const grip = 1 + (WET.GRIP - 1) * w;
+    const brake = 1 + (WET.BRAKE - 1) * w;
+    for (const e of this.entries.values()) {
+      e.car.latK = (e.ai ? e.ai.dry.lat || 1 : 1) * grip;
+      e.car.brakeK = brake;
+      // A computer driver plans its corners for the wet once the track is more wet than dry.
+      if (e.ai) e.ai.cfg = w >= 0.5 ? e.ai.wet : e.ai.dry;
+    }
+  }
+
+  /** The conditions to show: the rain sky and spray once it has started raining. */
+  get sky() {
+    if (this.weather !== 'changing') return this.weather;
+    return this.wetness > 0 ? 'rain' : 'day';
+  }
+
+  /** The conditions a lap was driven in, for the records: wet once the track is more wet than dry. */
+  get lapWeather() {
+    if (this.weather !== 'changing') return this.weather;
+    return this.wetness >= 0.5 ? 'rain' : 'day';
   }
 
   _stepMe(simT) {

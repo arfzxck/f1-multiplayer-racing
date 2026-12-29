@@ -37,6 +37,7 @@
               </div>
               <div class="menu-row">
                 <button class="btn btn-ghost" data-act="vsai">VS AI</button>
+                <button class="btn btn-ghost" data-act="season">Season</button>
                 <button class="btn btn-ghost" data-act="practice">Practice Laps</button>
                 <button class="btn btn-ghost" data-act="records">Records</button>
                 <button class="btn btn-ghost" data-act="howto">How to Play</button>
@@ -251,6 +252,45 @@
                 <h3>Your best laps <small>(this browser)</small></h3>
                 <table class="results-table rec-table"><thead><tr><th>#</th><th>Lap</th><th>Conditions</th><th>Assist</th><th>Date</th></tr></thead><tbody id="rec-local"></tbody></table>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="screen-season" class="screen">
+        <div class="panel panel-wide">
+          <header class="panel-head">
+            <button class="back" data-back>&#8592; Back</button>
+            <h2>Season 2026</h2>
+          </header>
+          <div id="season-new" class="season">
+            <p class="hint">Race the circuits of the 2026 calendar in order against the same five computer drivers, with points for every race: 25, 18, 15, 12, 10 and 8 for the six places. Night races are under the lights, and some rounds are wet. The season is kept in this browser, so you can stop after any race and come back.</p>
+            <div class="field">
+              <span>Difficulty</span>
+              <div id="season-ai" class="segmented"></div>
+              <small id="season-ai-note" class="hint"></small>
+            </div>
+            <div class="field"><span>Laps per race</span><div id="season-laps" class="segmented"></div></div>
+            <div class="field"><span>Mode</span><div id="season-mode" class="segmented"></div></div>
+            <div class="field"><span>Qualifying</span><div id="season-quali" class="segmented"></div></div>
+            <div class="field"><span>Length</span><div id="season-length" class="segmented"></div></div>
+            <button id="btn-season-start" class="btn btn-primary btn-xl"><span>Start the season</span><i>&#9654;</i></button>
+          </div>
+          <div id="season-run" class="season hidden">
+            <p id="season-head" class="season-head"></p>
+            <div class="records-cols">
+              <div>
+                <h3>Championship</h3>
+                <table class="results-table"><thead><tr><th>#</th><th>Driver</th><th>Points</th><th>Wins</th><th>Podiums</th></tr></thead><tbody id="season-table"></tbody></table>
+              </div>
+              <div>
+                <h3>Calendar</h3>
+                <div class="season-cal"><table class="results-table"><thead><tr><th>Rd</th><th>Circuit</th><th>Conditions</th><th>Winner</th><th>You</th></tr></thead><tbody id="season-cal"></tbody></table></div>
+              </div>
+            </div>
+            <div class="season-actions">
+              <button id="btn-season-race" class="btn btn-primary btn-xl"><span>Race</span><i>&#9654;</i></button>
+              <button id="btn-season-quit" class="btn btn-ghost"><span>Abandon season</span></button>
             </div>
           </div>
         </div>

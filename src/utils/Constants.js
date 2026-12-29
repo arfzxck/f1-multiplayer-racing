@@ -44,6 +44,7 @@ export const WEATHER = [
   { id: 'day', name: 'Day', blurb: 'Dry track in daylight' },
   { id: 'night', name: 'Night', blurb: 'Dry track under floodlights' },
   { id: 'rain', name: 'Rain', blurb: 'Wet track: less grip, longer braking, spray from the cars' },
+  { id: 'changing', name: 'Changing', blurb: 'Starts dry: rain arrives during the race and the track gets wet' },
 ];
 export const WEATHER_IDS = WEATHER.map((w) => w.id);
 
@@ -67,6 +68,10 @@ export const WET = {
   GRIP: 0.78, // share of the cornering grip left on a wet track
   BRAKE: 0.8, // share of the braking power
 };
+
+// Changing conditions: the race starts dry and the rain arrives somewhere between these
+// shares of the expected race time; the track then gets wet over RAMP_MS.
+export const RAIN = { FROM: 0.2, TO: 0.55, RAMP_MS: 20000 };
 
 // Extreme mode: a long race on tyres that wear out.
 export const EXTREME = {

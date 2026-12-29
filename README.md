@@ -81,15 +81,16 @@ All of them are hand-drawn approximations that follow the corner sequence, direc
 
 ## Conditions
 
-Every race is run in one of three conditions, chosen with the mode (by the host in a room):
+Every race is run in one of four conditions, chosen with the mode (by the host in a room):
 
 | Conditions | What changes |
 | --- | --- |
 | Day | Dry track in sunshine |
 | Night | Dry track under floodlights: a dark, starry sky, floodlight towers around the lap, and the surroundings fading into the dark |
 | Rain | Wet track: about 22% less cornering grip and 20% less braking for every car (`WET` in `src/utils/Constants.js`), a grey sky, falling rain, spray behind the cars, flashing red rear lights and the hiss of rain. The computer drivers brake earlier and corner slower to match |
+| Changing | The race starts dry and the rain arrives part-way through (between about a fifth and a half of the expected race time). The track then gets wet over 20 seconds: grip and braking fall step by step to the rain values, the rain gets heavier, and the computer drivers switch to their wet braking points once the track is more wet than dry. The driving assist and the braking marker follow the grip as it falls. Laps go into the lap records as dry or wet, by the state of the track at the end of the lap; there is no practice ghost for changing conditions |
 
-In a room the conditions travel with the start message, so every player's game uses the same grip.
+In a room the conditions travel with the start message, so every player's game uses the same grip. With changing conditions the start message also carries the moment the rain starts, so it reaches every car at the same race time.
 
 ## Game modes
 
@@ -138,6 +139,10 @@ VS AI and Practice Laps can be paused (pause button, P or Esc). The clock, your 
 Every circuit has a racing line worked out when it loads (`src/game/RacingLine.js`): the smoothest path that still fits on the asphalt, out wide on the way into a corner, across the apex and out wide again, with a speed for every point that the corner allows and that can be braked for. Each level uses a share of that line and of the car's grip and brakes.
 
 The computer drivers use the same controls as a player (throttle, brake, steering, boost) and go through the same physics, barriers, laps and pit stops. Easy, Medium and Hard drive the same car as you. The Expert's car has 1.2 times the engine power and 1.25 times the cornering grip, which puts it about halfway between Hard and F1 Driver on every circuit. The F1 Driver's car is stronger: 1.6 times the engine power and 1.7 times the cornering grip (`acc` and `lat` in `AI_LEVELS`), which is what brings its laps down to about 32 seconds at Sepang. At Suzuka it gets a little less (1.3 and 1.5, in `tune`) for laps of about 26.3 seconds; the top speed is the same as yours. A mistake is a corner taken too fast, so the car runs wide and loses time. Cars touch in VS AI, as they do in an online race: a bump pushes both cars apart and costs speed, and the player feels the hit. Cars that have taken the flag and cars on the pit lane pass through each other. A computer driver that catches a slower car moves out and passes it on a straight, on the side nearer the racing line; in braking zones and corners it follows instead, unless it is already alongside, and it leaves room for a car beside it. The logic is in `src/game/AIDriver.js` (`traffic`) and `resolvePair` in `src/game/Collision.js`.
+
+## Season
+
+Season on the main menu: the circuits of the 2026 calendar in order (22 rounds from Melbourne to Yas Marina; or a short season of 8 spread over the year), against the same five computer drivers all season. You choose the difficulty, laps per race, Normal or Hard mode and qualifying when the season starts. Each race gives 25, 18, 15, 12, 10 and 8 points for the six places; a tie on points goes to the driver with more wins, then more second places, and so on. Singapore, Las Vegas, Qatar and Abu Dhabi are night races; elsewhere about three races in ten are wet or have rain arriving during the race, and the whole forecast is on the calendar from the start. The season is kept in this browser (`src/multiplayer/Season.js`), so you can stop after any race; a race you leave before the flag does not count and the round can be raced again.
 
 ## Qualifying and the practice ghost
 

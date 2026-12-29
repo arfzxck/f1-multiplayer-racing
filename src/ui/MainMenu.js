@@ -69,6 +69,7 @@ export function initMenu(app) {
       else if (act === 'vsai') openSolo(true);
       else if (act === 'howto') showScreen('howto');
       else if (act === 'records') app.openRecords?.();
+      else if (act === 'season') app.openSeason?.();
       else if (act === 'settings') showScreen('settings');
     }),
   );
@@ -312,7 +313,9 @@ export function initMenu(app) {
   const renderQuali = buildPicker($('#solo-quali'), ONOFF, () => s.quali, () => true, pick('quali'));
   const ghostNote = () => {
     const g = loadGhost(s.map, s.weather);
-    $('#solo-ghost-note').textContent = g
+    $('#solo-ghost-note').textContent = s.weather === 'changing'
+      ? 'There is no ghost in changing conditions: choose day, night or rain for one.'
+      : g
       ? `A see-through car drives your best lap here (${formatTime(g.lapMs)}) from each line crossing, and the gap to it is shown.`
       : 'No lap saved here in these conditions yet: your best lap becomes the ghost.';
   };

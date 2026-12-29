@@ -28,6 +28,8 @@ import { initChat } from './ui/Chat.js';
 import { replayWindow } from './game/Replay.js';
 import { GhostPlayer, loadGhost, makeGhost, saveGhost } from './game/Ghost.js';
 import { initRecords } from './ui/RecordsScreen.js';
+import { initSeason } from './ui/SeasonScreen.js';
+import { addResult, loadSeason, nextRound, pointsFor, saveSeason, standings as seasonTable } from './multiplayer/Season.js';
 import { localBoard, makeRecord, saveLocal, sendRecord } from './multiplayer/Records.js';
 
 const params = new URLSearchParams(location.search);
@@ -121,6 +123,7 @@ const lobby = initLobby(app);
 const hud = initHUD(app);
 const chat = initChat(app);
 initRecords(app);
+initSeason(app);
 const results = initResults(app);
 const settingsUi = initSettings(app);
 app.engine.onFrame = (dt) => {
@@ -294,6 +297,7 @@ app.leaveRoom = (toMenu = true) => {
   app.room?.leave();
   app.room = null;
   app.solo = false;
+  app.season = null;
   app.audio.setEngine(false);
   app.input.enabled = false;
   app.engine.mode = 'attract';
@@ -315,7 +319,12 @@ app.hostStart = () => {
 
 app.rematch = () => {
   app.audio.play('click');
-  if (app.solo) return app.race.session === 'quali' ? app.startQualifiedRace() : app.startPractice();
+  if (app.solo) {
+    if (app.race.session === 'quali') return app.startQualifiedRace();
+    if (!app.season) return app.startPractice();
+    app.leaveRoom(false);
+    return app.openSeason();
+  }
   const room = app.room;
   if (!room) return;
   if (room.isHost) {
@@ -345,6 +354,8 @@ app.startPractice = (vsAi = app.soloVsAi) => {
   const name = app.profile.name.trim() || 'You';
   const laps = app.settings.mode === 'extreme' ? app.settings.xLaps : vsAi ? app.settings.aiLaps : 3;
   const quali = vsAi && app.settings.quali === 'on';
+  app.season = null;
+  app.soloArgs = { laps, map: app.settings.map, mode: app.settings.mode, ai: vsAi ? app.settings.ai : null, weather: app.settings.weather };
   app.race.startSolo({ ...app.profile, name }, laps, app.settings.map, app.settings.mode, vsAi ? app.settings.ai : null, app.settings.weather, { quali });
   if (!vsAi && app.settings.ghost === 'on') setGhost(loadGhost(app.track.id, app.race.weather));
 };
@@ -356,8 +367,28 @@ app.startQualifiedRace = () => {
   if (!grid) return app.startPractice(true);
   app.audio.unlock();
   const name = app.profile.name.trim() || 'You';
-  const laps = app.settings.mode === 'extreme' ? app.settings.xLaps : app.settings.aiLaps;
-  app.race.startSolo({ ...app.profile, name }, laps, app.settings.map, app.settings.mode, app.settings.ai, app.settings.weather, { grid });
+  const a = app.soloArgs;
+  app.race.startSolo({ ...app.profile, name }, a.laps, a.map, a.mode, a.ai, a.weather, { grid });
+};
+
+// Season: the next round, with the season's drivers, options and forecast.
+app.startSeasonRound = () => {
+  const s = loadSeason();
+  const r = s ? nextRound(s) : null;
+  if (r === null) return app.openSeason();
+  app.audio.unlock();
+  if (app.room) app.leaveRoom(false);
+  app.solo = true;
+  app.soloVsAi = true;
+  app.season = { round: r, counted: false };
+  const name = app.profile.name.trim() || 'You';
+  app.soloArgs = { laps: s.laps, map: s.rounds[r], mode: s.mode, ai: s.ai, weather: s.weather[r] };
+  const grid = s.drivers.map((d) => (d.id === 'solo' ? { ...d, name, color: app.profile.color, design: app.profile.design } : d));
+  for (let i = grid.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [grid[i], grid[j]] = [grid[j], grid[i]];
+  }
+  app.race.startSolo({ ...app.profile, name }, s.laps, s.rounds[r], s.mode, s.ai, s.weather[r], { grid, quali: s.quali });
 };
 
 // ---------------------------------------------------------------------------
@@ -426,7 +457,8 @@ race.on('finish', ({ time, position }) => {
 // replaces it, and in practice the new one drives from the next crossing on.
 function keepGhost() {
   const ct = race.me.tracker.crossTimes;
-  if (ct.length < 2) return;
+  // A lap in changing conditions is not compared with dry or wet laps.
+  if (ct.length < 2 || race.weather === 'changing') return;
   const from = ct[ct.length - 2];
   const to = ct[ct.length - 1];
   const old = loadGhost(app.track.id, race.weather);
@@ -440,7 +472,7 @@ function keepGhost() {
 let sessionBest = Infinity;
 race.on('start', () => (sessionBest = Infinity));
 function recordLap(ms) {
-  const rec = makeRecord({ track: app.track, name: race.me.car.name, lapMs: ms, weather: race.weather, assist: app.settings.assist });
+  const rec = makeRecord({ track: app.track, name: race.me.car.name, lapMs: ms, weather: race.lapWeather, assist: app.settings.assist });
   if (!rec) return;
   const best = localBoard(rec.track)[0];
   if (saveLocal(rec) === 1 && best) toast(`New personal best on ${app.track.name}: ${formatTime(rec.lap_ms)}`, 'good');
@@ -449,12 +481,28 @@ function recordLap(ms) {
     if (app.backend === 'supabase') getSupabase().then((sb) => sendRecord(sb, rec));
   }
 }
+race.on('rain', () => hud.banner('Rain!', 'The track is getting wet: less grip, brake earlier', 3500, true));
 race.on('playerFinish', (e) => race.session !== 'quali' && toast(`${e.car.name} finished`));
 race.on('retired', (e) => toast(`${e.car.name} disconnected and is out of the race`));
 race.on('startedWithoutMe', () => toast('A race started without you. Get ready for the next one.'));
 race.on('rejoined', () => toast('Back in the race. Your car is where it was last seen.', 'good'));
 race.on('end', (table) => {
   const raceId = race.raceId;
+  // Season: a race (not qualifying) counts for the round it was started for, once.
+  if (app.season && app.solo && race.session === 'race' && !app.season.counted) {
+    const s = loadSeason();
+    if (s && nextRound(s) === app.season.round) {
+      const next = addResult(s, table);
+      if (next !== s && saveSeason(next)) {
+        app.season.counted = true;
+        const pos = table.findIndex((r) => r.isMe) + 1;
+        const champ = seasonTable(next);
+        const place = champ.findIndex((r) => r.id === 'solo') + 1;
+        const mine = champ[place - 1];
+        app.season.note = `Season: +${pointsFor(pos)} points (P${pos}). You are P${place} in the championship with ${mine.points} points.`;
+      }
+    }
+  }
   const laps = race.laps;
   const room = app.room;
   if (room && room.isHost && app.backend === 'supabase') saveResults(room.code, raceId, laps, table);
@@ -552,9 +600,20 @@ $('#hud-quit').addEventListener('click', () => {
   const wasRunning = app.solo && !pitGame.state.active && race.pause(); // nothing moves while you decide
   if (wasRunning) app.audio.setEngine(false);
   modal({
-    title: app.solo ? 'End practice?' : 'Leave the race?',
-    body: app.solo ? '<p>Your practice session will end.</p>' : '<p>You will leave the room and be classified as retired.</p>',
-    actions: [{ label: 'Keep racing', onClick: () => wasRunning && race.resume() }, { label: 'Leave', primary: true, onClick: () => app.leaveRoom() }],
+    title: app.season ? 'Leave this round?' : app.solo ? 'End practice?' : 'Leave the race?',
+    body: app.season ? '<p>The race does not count: you can race this round again from the Season screen.</p>' : app.solo ? '<p>Your practice session will end.</p>' : '<p>You will leave the room and be classified as retired.</p>',
+    actions: [
+      { label: 'Keep racing', onClick: () => wasRunning && race.resume() },
+      {
+        label: 'Leave',
+        primary: true,
+        onClick: () => {
+          const season = !!app.season;
+          app.leaveRoom(!season);
+          if (season) app.openSeason(); // back to the championship
+        },
+      },
+    ],
   });
 });
 // Pause: only when racing alone (practice, VS AI). Everything stops, and a 3-2-1 count leads back in.

@@ -126,7 +126,7 @@ export class GameEngine {
     }
     view.time = this.time;
     this.effects.update(dt);
-    const weather = this.app.race.weather;
+    const weather = this.app.race.sky;
     this.effects.wet = weather === 'rain';
     this.renderer.render(view, { mode: r.cam === 'tv' ? 'tv' : 'chase', dt, focus: me, weather, tv: r.tv });
     // My car's engine: louder and higher with speed; off the throttle when it was braking.
@@ -225,14 +225,15 @@ export class GameEngine {
     this.effects.update(dt);
     view.time = this.time;
     // The menu background is always a sunny day; a race shows its own conditions.
-    const weather = fly ? 'day' : race.weather;
+    const weather = fly ? 'day' : race.sky;
     this.effects.wet = weather === 'rain';
     if (fly) renderer.render(view, { mode: 'fly', dt, fly, weather });
     else {
       // Braking marker for the player: not with the full assist (it brakes by itself).
       const cueOn = app.settings.brakeMarker === 'on' && app.settings.assist !== 'full' && race.phase === 'racing' && !race.me.finished;
       const cue = cueOn ? brakeCue(race.me.car, this.track) : null;
-      renderer.render(view, { mode: app.settings.camera, dt, focus: race.me.car, weather, cue });
+      const rainK = race.weather === 'changing' ? clamp(0.3 + race.wetness, 0, 1) : 1;
+      renderer.render(view, { mode: app.settings.camera, dt, focus: race.me.car, weather, cue, rainK });
     }
     if (this.onFrame) this.onFrame(dt);
   }
@@ -286,6 +287,6 @@ export class GameEngine {
       others.push({ d, pan: (dx * right.x + dy * right.y) / Math.max(60, d), approach, speedN: o.speed / PHYS.VTOP });
     }
     others.sort((a, b) => a.d - b.d);
-    this.app.audio.updateSurroundings(speedN, kerb, car.offTrack, others.slice(0, 2), race.weather === 'rain');
+    this.app.audio.updateSurroundings(speedN, kerb, car.offTrack, others.slice(0, 2), race.sky === 'rain');
   }
 }
