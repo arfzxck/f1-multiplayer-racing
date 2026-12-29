@@ -470,6 +470,28 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'Escape') $('#hud-quit').click();
 });
 
+// Gamepad: the driving controls are read in Input; these are the other buttons.
+// Y camera, Start pause (or leave, online), A hits a tyre in the pit stop. In a dialog
+// A presses the highlighted button and B the other one.
+app.input.onPadButton = (name) => {
+  const box = $('#modal');
+  if (!box.classList.contains('hidden')) {
+    const btns = [...box.querySelectorAll('#modal-actions button')];
+    const primary = btns.find((b) => b.classList.contains('btn-primary')) || btns[0];
+    if (name === 'A') primary?.click();
+    else if (name === 'B') (btns.find((b) => b !== primary) || primary)?.click();
+    return;
+  }
+  if (currentScreen() !== 'game') return;
+  if (name === 'A' && pitGame.state.active) pitGame.keyHit();
+  else if (name === 'Y') nextCamera();
+  else if (name === 'START') {
+    if (app.solo) pauseRace();
+    else $('#hud-quit').click();
+  }
+};
+app.input.onPadConnect = (id, on) => toast(on ? 'Controller connected' : 'Controller disconnected', on ? 'good' : '');
+
 // Leave cleanly when the page closes so the others see it immediately.
 window.addEventListener('pagehide', () => app.room?.leave());
 

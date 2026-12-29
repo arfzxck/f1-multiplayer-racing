@@ -1264,6 +1264,70 @@ console.log('Driving assist');
     assert.equal(assistInput(car, t, inp, 'off').brake, 0);
   });
 }
+// ---------------------------------------------------------------------------
+console.log('Controls');
+{
+  const { KeySteer, KEY_STEER } = await import('../src/game/Steering.js');
+  const { stickCurve } = await import('../src/game/Input.js');
+  const { brakeCue } = await import('../src/game/Assist.js');
+  const { WET } = await import('../src/utils/Constants.js');
+  await test('key steering: a tap at speed is part of the lock, holding builds to full lock, slow is full at once', () => {
+    const k = new KeySteer();
+    const first = k.update(1, 1 / 60, 500).steer;
+    assert.ok(Math.abs(first - KEY_STEER.START) < 0.05, `tap ${first}`);
+    let v = first;
+    for (let t = 0; t < KEY_STEER.BUILD_S + 0.02; t += 1 / 60) v = k.update(1, 1 / 60, 500).steer;
+    assert.equal(v, 1, 'held: full lock');
+    assert.deepEqual(k.update(0, 1 / 60, 500), { steer: 0, quick: false }, 'released');
+    assert.equal(k.update(-1, 1 / 60, 60).steer, -1, 'slow: full lock at once');
+  });
+  await test('key steering: from one side straight to the other is a quick swing, and the wheel moves faster', () => {
+    const k = new KeySteer();
+    for (let t = 0; t < 0.4; t += 1 / 60) k.update(1, 1 / 60, 500);
+    const r = k.update(-1, 1 / 60, 500);
+    assert.ok(r.quick && r.steer < -KEY_STEER.START, 'quick swing past the tap amount');
+    const t = new Track('suzuka');
+    const wheel = (quick) => {
+      const car = new Car('x');
+      car.place(t.gridSlot(0));
+      car.steer = 1;
+      car.derive();
+      for (let i = 0; i < 12; i++) stepCar(car, { throttle: 0, brake: 0, steer: -1, quick }, t, PHYS.FIXED_DT);
+      return car.steer;
+    };
+    assert.ok(wheel(true) < wheel(false) - 0.2, 'faster across');
+  });
+  await test('gamepad stick: a dead zone in the middle, full lock at the end, finer near the middle', () => {
+    assert.equal(stickCurve(0.08), 0);
+    assert.equal(stickCurve(1), 1);
+    assert.equal(stickCurve(-1), -1);
+    assert.ok(stickCurve(0.5) > 0 && stickCurve(0.5) < 0.5);
+    for (let x = 0; x < 1; x += 0.05) assert.ok(stickCurve(x + 0.05) >= stickCurve(x), 'never decreases');
+  });
+  await test('braking marker: ahead of a slow corner at top speed, sooner in the rain, none when slow', () => {
+    const t = new Track('suzuka');
+    const r0 = t.cornerRanges.find((c) => c.r < 200);
+    const at = (back, speed, wet) => {
+      const i = (r0.start - back + t.n) % t.n;
+      const car = new Car('x');
+      car.x = t.px[i];
+      car.y = t.py[i];
+      car.angle = Math.atan2(t.ty[i], t.tx[i]);
+      car.vx = t.tx[i] * speed;
+      car.vy = t.ty[i] * speed;
+      car.latK = wet ? WET.GRIP : 1;
+      car.brakeK = wet ? WET.BRAKE : 1;
+      car.derive();
+      t.nearest(car.x, car.y, -1, car.near);
+      return brakeCue(car, t);
+    };
+    const dry = at(60, 640, false);
+    assert.ok(dry && dry.dist > 0 && dry.dist < 600, `in front of the corner (${dry && dry.dist})`);
+    const wet = at(60, 640, true);
+    assert.ok(wet && wet.dist < dry.dist, 'brake sooner in the rain');
+    assert.equal(at(60, 100, false), null, 'slow: nothing to show');
+  });
+}
 await test('a hard race is at least two laps', () => {
   const t = new Track('suzuka');
   const race = new RaceManager(t);

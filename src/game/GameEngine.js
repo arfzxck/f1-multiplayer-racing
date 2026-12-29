@@ -1,6 +1,7 @@
 import { PHYS } from '../utils/Constants.js';
 import { clamp } from '../utils/Helpers.js';
 import { saveSettings } from '../utils/Storage.js';
+import { brakeCue } from './Assist.js';
 import { Camera } from './Camera.js';
 import { Effects } from './Effects.js';
 import { Renderer3D } from './Renderer3D.js';
@@ -83,6 +84,7 @@ export class GameEngine {
     const dt = clamp((ts - this.last) / 1000 || 0, 0, 0.1);
     this.last = ts;
     this.time += dt;
+    this.app.input.pollPad();
     const { app, view, camera, renderer } = this;
     if (!renderer) return;
     if (renderer.trackVersion !== this.track.version) {
@@ -99,7 +101,7 @@ export class GameEngine {
 
     if (this.mode === 'race' && race.me) {
       if (race.active) {
-        Object.assign(race.input, app.input.read());
+        Object.assign(race.input, app.input.read(dt, race.me.car.speed));
         race.sensitivity = app.settings.sensitivity;
         race.assist = app.settings.assist;
         race.update();
@@ -148,7 +150,12 @@ export class GameEngine {
     const weather = fly ? 'day' : race.weather;
     this.effects.wet = weather === 'rain';
     if (fly) renderer.render(view, { mode: 'fly', dt, fly, weather });
-    else renderer.render(view, { mode: app.settings.camera, dt, focus: race.me.car, weather });
+    else {
+      // Braking marker for the player: not with the full assist (it brakes by itself).
+      const cueOn = app.settings.brakeMarker === 'on' && app.settings.assist !== 'full' && race.phase === 'racing' && !race.me.finished;
+      const cue = cueOn ? brakeCue(race.me.car, this.track) : null;
+      renderer.render(view, { mode: app.settings.camera, dt, focus: race.me.car, weather, cue });
+    }
     if (this.onFrame) this.onFrame(dt);
   }
 

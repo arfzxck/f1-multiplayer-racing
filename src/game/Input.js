@@ -1,4 +1,5 @@
 import { toLocal } from '../utils/Viewport.js';
+import { KeySteer } from './Steering.js';
 
 // Sliding the finger this far up the screen while holding the gas turns boost on.
 const BOOST_ON = 26;
@@ -18,17 +19,35 @@ const KEYMAP = {
   ShiftRight: 'boost',
 };
 
-/** Keyboard and on-screen controls merged into one driving input. */
+// Standard gamepad layout (Xbox names; PlayStation: cross, circle, square, triangle).
+const PAD = { A: 0, B: 1, X: 2, Y: 3, LT: 6, RT: 7, START: 9, LEFT: 14, RIGHT: 15, UP: 12, DOWN: 13 };
+const STICK_DEAD = 0.12;
+const TRIGGER_DEAD = 0.06;
+
+/** Left stick: a dead zone, then finer control near the middle. */
+export function stickCurve(x) {
+  const a = Math.abs(x);
+  if (a < STICK_DEAD) return 0;
+  return Math.sign(x) * Math.pow(Math.min(1, (a - STICK_DEAD) / (1 - STICK_DEAD)), 1.6);
+}
+
+/** Keyboard, on-screen and gamepad controls merged into one driving input. */
 export class Input {
   constructor() {
     this.keys = { up: false, down: false, left: false, right: false, handbrake: false, boost: false };
     this.touch = { up: false, down: false, left: false, right: false, handbrake: false, boost: false };
     this.enabled = false;
-    this.state = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false };
+    this.state = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false, quick: false };
+    this.keySteer = new KeySteer();
+    this.padPrev = [];
+    this.pad = null; // id of the gamepad last used
+    this.onPadButton = null; // (name) => void, for the buttons that are not driving controls
 
     window.addEventListener('keydown', (e) => this._key(e, true));
     window.addEventListener('keyup', (e) => this._key(e, false));
     window.addEventListener('blur', () => this.releaseAll());
+    window.addEventListener('gamepadconnected', (e) => this.onPadConnect?.(e.gamepad.id, true));
+    window.addEventListener('gamepaddisconnected', (e) => this.onPadConnect?.(e.gamepad.id, false));
     document.addEventListener('visibilitychange', () => document.hidden && this.releaseAll());
   }
 
@@ -42,6 +61,7 @@ export class Input {
   }
 
   releaseAll() {
+    this.keySteer.reset();
     for (const k of Object.keys(this.keys)) {
       this.keys[k] = false;
       this.touch[k] = false;
@@ -93,15 +113,57 @@ export class Input {
     });
   }
 
-  read() {
+  /** The first connected gamepad, or null. */
+  _gamepad() {
+    const list = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const g of list || []) if (g && g.connected) return g;
+    return null;
+  }
+
+  /**
+   * Buttons that are not driving controls (camera, pause, pit tyres): reported once per
+   * press through onPadButton. Call every frame, also outside a race.
+   */
+  pollPad() {
+    const g = this._gamepad();
+    if (!g) return null;
+    const press = (i) => !!g.buttons[i]?.pressed;
+    for (const [name, i] of [['A', PAD.A], ['B', PAD.B], ['Y', PAD.Y], ['START', PAD.START]]) {
+      const now = press(i);
+      if (now && !this.padPrev[i]) this.onPadButton?.(name);
+      this.padPrev[i] = now;
+    }
+    return g;
+  }
+
+  /** The controls for this frame. dt in seconds and the car's speed shape the key steering. */
+  read(dt = 1 / 60, speed = 0) {
     const k = this.keys;
     const t = this.touch;
     const s = this.state;
-    s.throttle = k.up || t.up ? 1 : 0;
-    s.brake = k.down || t.down ? 1 : 0;
-    s.steer = (k.right || t.right ? 1 : 0) - (k.left || t.left ? 1 : 0);
-    s.handbrake = k.handbrake || t.handbrake;
-    s.boost = k.boost || t.boost;
+    const g = this.enabled ? this._gamepad() : null;
+    const btn = (i) => (g ? g.buttons[i]?.value || (g.buttons[i]?.pressed ? 1 : 0) : 0);
+    const trig = (i) => {
+      const v = btn(i);
+      return v < TRIGGER_DEAD ? 0 : v;
+    };
+    s.throttle = Math.max(k.up || t.up ? 1 : 0, trig(PAD.RT), btn(PAD.UP) > 0.5 ? 1 : 0);
+    s.brake = Math.max(k.down || t.down ? 1 : 0, trig(PAD.LT), btn(PAD.DOWN) > 0.5 ? 1 : 0);
+    s.handbrake = k.handbrake || t.handbrake || btn(PAD.X) > 0.5;
+    s.boost = k.boost || t.boost || btn(PAD.A) > 0.5;
+    const stick = g ? stickCurve(g.axes[0] || 0) : 0;
+    const dir = (k.right || t.right || btn(PAD.RIGHT) > 0.5 ? 1 : 0) - (k.left || t.left || btn(PAD.LEFT) > 0.5 ? 1 : 0);
+    if (stick !== 0) {
+      // The stick is already progressive: use it as it is.
+      this.keySteer.reset();
+      s.steer = stick;
+      s.quick = false;
+    } else {
+      const ks = this.keySteer.update(dir, dt, speed);
+      s.steer = ks.steer;
+      s.quick = ks.quick;
+    }
+    if (g && (stick !== 0 || s.throttle || s.brake)) this.pad = g.id;
     return s;
   }
 }

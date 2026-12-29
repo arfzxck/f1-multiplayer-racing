@@ -21,13 +21,34 @@ export const ASSIST_IDS = ASSISTS.map((a) => a.id);
 // A tidy driver: most of the road, some margin on grip and brakes.
 const PROFILE = { line: 0.6, grip: 0.74, brake: 0.74, top: 1 };
 
+const lineFor = (car, track) => racingLine(track, { ...PROFILE, lat: car.latK || 1, brake: PROFILE.brake * (car.brakeK || 1) });
+
+/**
+ * Where the player has to start braking for the next corner at the speed they are doing
+ * now: the first point ahead where the racing line's speed falls below the car's.
+ * Returns { idx, dist, off, carS } (sample, distance ahead, sideways position of the
+ * racing line there, the car's own distance round the lap) or null when no braking is needed within LOOK samples.
+ */
+export const CUE_LOOK = 90;
+export function brakeCue(car, track) {
+  if (!car.near || car.speed < 120 || track.onPitLane(car.near, true)) return null;
+  const L = lineFor(car, track);
+  const n = track.n;
+  const i = car.near.idx;
+  for (let d = 0; d <= CUE_LOOK; d++) {
+    const k = (i + d) % n;
+    if (L.vb[k] < car.speed - 3) return { idx: k, dist: d * TRACK.SAMPLE_STEP, off: L.off[k], carS: car.near.s };
+  }
+  return null;
+}
+
 /** The player's controls with the assist applied. `inp` is not changed. */
 export function assistInput(car, track, inp, level) {
   if (level !== 'full' && level !== 'brake') return inp;
   if (!car.near || car.vf < 30) return inp; // standing, or reversing out of trouble
   // On the pit road the pit limiter looks after the speed and the driver steers.
   if (track.onPitLane(car.near, true)) return inp;
-  const L = racingLine(track, { ...PROFILE, lat: car.latK || 1, brake: PROFILE.brake * (car.brakeK || 1) });
+  const L = lineFor(car, track);
   const n = track.n;
   const i = car.near.idx;
   const speed = car.speed;

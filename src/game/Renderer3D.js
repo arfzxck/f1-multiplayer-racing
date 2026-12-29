@@ -28,6 +28,8 @@ const canvasTexture = (w, h, draw, repeat = false) => {
 const flat = (opts, layer = 0) =>
   new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, polygonOffset: layer > 0, polygonOffsetFactor: -layer, polygonOffsetUnits: -layer * 2, ...opts });
 
+const CUE_MIN = 90; // the braking marker is never drawn closer to the car than this
+
 export class Renderer3D {
   constructor(canvas, track) {
     this.canvas = canvas;
@@ -1106,8 +1108,70 @@ export class Renderer3D {
    * @param {object} v { cars: [{car, isMe, connected}], effects, lights, camera, time }
    * @param {object} o { mode: 'chase' | 'cockpit' | 'fly', dt, focus: Car, fly: point }
    */
+  /** Braking marker: chevrons on the racing line where the player must start braking. */
+  // (CUE_MIN: the closest it is drawn to the car, in world units.)
+  _buildCue() {
+    const tex = canvasTexture(128, 64, (g) => {
+      g.clearRect(0, 0, 128, 64);
+      g.fillStyle = '#ffffff';
+      for (let k = 0; k < 2; k++) {
+        // Two bold chevrons pointing along the road (texture x runs along the heading).
+        const x = 30 + k * 58;
+        g.beginPath();
+        g.moveTo(x + 34, 32);
+        g.lineTo(x, 0);
+        g.lineTo(x - 26, 0);
+        g.lineTo(x + 8, 32);
+        g.lineTo(x - 26, 64);
+        g.lineTo(x, 64);
+        g.closePath();
+        g.fill();
+      }
+    });
+    const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: 0xffb020, side: THREE.DoubleSide });
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = -8;
+    m.polygonOffsetUnits = -16;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(70, 64), m);
+    mesh.visible = false;
+    mesh.renderOrder = 3;
+    this.scene.add(mesh);
+    this.cue = { mesh, s: null };
+  }
+
+  _syncCue(cue, dt) {
+    if (!this.cue) this._buildCue();
+    const c = this.cue;
+    const t = this.track;
+    if (!cue) {
+      c.mesh.visible = false;
+      c.s = null;
+      return;
+    }
+    // Glide to the new spot rather than jump, as the car's speed changes.
+    // Already late: keep it just in front of the car, where it can still be seen.
+    let s = cue.dist < CUE_MIN ? cue.carS + CUE_MIN : t.cum[cue.idx];
+    if (c.s !== null) {
+      let ds = s - c.s;
+      if (ds > t.length / 2) ds -= t.length;
+      if (ds < -t.length / 2) ds += t.length;
+      s = Math.abs(ds) > 300 ? s : c.s + ds * (1 - Math.exp(-10 * dt));
+    }
+    c.s = ((s % t.length) + t.length) % t.length;
+    const q = t.pointAt(c.s, this._cueQ || (this._cueQ = {}));
+    const off = cue.off;
+    c.mesh.position.set(q.x - q.ty * off, 1.05 + t.hgt[q.idx], q.y + q.tx * off);
+    c.mesh.rotation.set(-Math.PI / 2, -Math.atan2(q.ty, q.tx), 0, 'YXZ');
+    // Amber far away, red when it is time to brake.
+    const near = clamp(1 - (cue.dist - CUE_MIN) / 380, 0, 1);
+    c.mesh.material.color.setRGB(1, 0.69 * (1 - near) + 0.08 * near, 0.13 * (1 - near) + 0.1 * near);
+    c.mesh.material.opacity = 0.55 + 0.4 * near;
+    c.mesh.visible = true;
+  }
+
   render(v, o) {
     const dt = o.dt || 0.016;
+    this._syncCue(o.mode === 'fly' ? null : o.cue, dt);
     const w = o.weather || 'day';
     if (w !== this.weather || (w === 'night' && this.lightsVersion !== this.track.version)) this._weather(w);
     this._syncCars(v.cars, dt, v.time, o.mode);

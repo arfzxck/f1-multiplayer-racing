@@ -79,15 +79,19 @@ export function initPitGame(app) {
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
   // Keyboard players: Space takes the lowest tyre on screen, at a slower rate than clicking.
-  window.addEventListener('keydown', (e) => {
-    if (!state.active || state.doneAt || e.code !== 'Space' || e.repeat) return;
-    e.preventDefault();
-    if (state.t - state.lastKey < 0.55) return;
+  // A gamepad button does the same (see main.js).
+  const keyHit = () => {
+    if (!state.active || state.doneAt || state.t - state.lastKey < 0.55) return;
     const t = state.tyres.filter((q) => !q.hit && q.y < H).sort((a, b) => b.y - a.y)[0];
     if (t) {
       state.lastKey = state.t;
       strike(t);
     }
+  };
+  window.addEventListener('keydown', (e) => {
+    if (!state.active || state.doneAt || e.code !== 'Space' || e.repeat) return;
+    e.preventDefault();
+    keyHit();
   });
 
   const drawTyre = (t) => {
@@ -207,5 +211,5 @@ export function initPitGame(app) {
     root.classList.add('hidden');
   }
 
-  return { start, stop, state };
+  return { start, stop, state, keyHit };
 }

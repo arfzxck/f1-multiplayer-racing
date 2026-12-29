@@ -20,7 +20,9 @@ export function stepCar(car, inp, track, dt, sensitivity = 1) {
   const target = clamp(inp.steer || 0, -1, 1);
   const handbrake = !!inp.handbrake;
 
-  const rate = (Math.abs(target) < 0.01 ? P.STEER_RETURN : P.STEER_RATE * sensitivity) * dt;
+  // A quick change of direction (progressive key steering asks for it) moves the wheel faster.
+  const swing = inp.quick && target * car.steer < 0 ? 1.8 : 1;
+  const rate = (Math.abs(target) < 0.01 ? P.STEER_RETURN : P.STEER_RATE * sensitivity * swing) * dt;
   car.steer += clamp(target - car.steer, -rate, rate);
 
   const c = Math.cos(car.angle);

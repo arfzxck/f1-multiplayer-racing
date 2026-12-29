@@ -90,6 +90,24 @@ export function initSettings(app) {
   };
   renderAssist();
 
+  // Braking marker on the road (not shown with the full assist, which brakes by itself).
+  const bmRoot = $('#set-brakemarker');
+  const renderMarker = () => {
+    bmRoot.innerHTML = '';
+    for (const [id, name] of [['on', 'On'], ['off', 'Off']]) {
+      const b = document.createElement('button');
+      b.textContent = name;
+      b.className = s.brakeMarker === id ? 'sel' : '';
+      b.addEventListener('click', () => {
+        s.brakeMarker = id;
+        commit();
+        renderMarker();
+      });
+      bmRoot.appendChild(b);
+    }
+  };
+  renderMarker();
+
   const fs = $('#set-fullscreen');
   const canFs = !!document.documentElement.requestFullscreen;
   fs.disabled = !canFs;

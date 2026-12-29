@@ -34,6 +34,7 @@ export function loadSettings() {
     assist: ASSIST_IDS.includes(s.assist) ? s.assist : 'off',
     fullscreen: s.fullscreen === true,
     camera: s.camera === 'cockpit' ? 'cockpit' : 'chase',
+    brakeMarker: s.brakeMarker === 'off' ? 'off' : 'on',
     map: TRACK_IDS.includes(s.map) ? s.map : DEFAULT_TRACK,
     mode: MODE_IDS.includes(s.mode) ? s.mode : 'normal',
     weather: WEATHER_IDS.includes(s.weather) ? s.weather : 'day',

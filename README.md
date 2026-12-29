@@ -11,15 +11,20 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 
 ## Controls
 
-| Action | Keyboard | Touch |
-| --- | --- | --- |
-| Accelerate | W or Up | GAS |
-| Brake, then reverse | S or Down | BRAKE |
-| Steer | A / D or Left / Right | Arrow buttons |
-| Handbrake | Space | HB |
-| Boost | Shift | Hold GAS and push the finger upward |
-| Change camera (chase, cockpit) | C | Camera button |
-| Leave the race | Esc | X button |
+| Action | Keyboard | Touch | Gamepad |
+| --- | --- | --- | --- |
+| Accelerate | W or Up | GAS | RT (or D-pad up) |
+| Brake, then reverse | S or Down | BRAKE | LT (or D-pad down) |
+| Steer | A / D or Left / Right | Arrow buttons | Left stick (or D-pad) |
+| Handbrake | Space | HB | X (square) |
+| Boost | Shift | Hold GAS and push the finger upward | A (cross) |
+| Change camera (chase, cockpit) | C | Camera button | Y (triangle) |
+| Pause (alone) / leave the race | P, Esc | Pause, X buttons | Start |
+| Pit stop tyres | Space | Tap the tyres | A (cross) |
+
+Keys and the on-screen arrows steer progressively: a short tap turns the wheel part of the way, holding the key builds up to full lock in under a fifth of a second, and below about 120 km/h a press is full lock at once (hairpins, the pit box). Pressing the other key while turning swings the wheel straight across, faster than a normal turn. A gamepad's stick has a small dead zone and finer control near the middle. Any standard controller works (Xbox, PlayStation, most others) in Chrome, Edge, Firefox and Safari; in a dialog A presses the highlighted button and B the other one. The code is `src/game/Steering.js` and `src/game/Input.js`.
+
+**Braking marker** (Settings, on by default): two chevrons on the racing line show where you have to start braking for the next corner at the speed you are doing. They move as your speed changes, turn from amber to red as you reach them, and come sooner in the rain. If you are already late they stay just in front of the car. They are hidden with the Steering + braking assist, which brakes for you.
 
 ### Driving assist
 
