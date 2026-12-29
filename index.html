@@ -38,6 +38,7 @@
               <div class="menu-row">
                 <button class="btn btn-ghost" data-act="vsai">VS AI</button>
                 <button class="btn btn-ghost" data-act="practice">Practice Laps</button>
+                <button class="btn btn-ghost" data-act="records">Records</button>
                 <button class="btn btn-ghost" data-act="howto">How to Play</button>
                 <button class="btn btn-ghost" data-act="settings">Settings</button>
               </div>
@@ -215,6 +216,36 @@
       </section>
 
       <!-- HOW TO PLAY -->
+      <section id="screen-records" class="screen">
+        <div class="panel panel-wide">
+          <header class="panel-head">
+            <button class="back" data-back>&#8592; Back</button>
+            <h2>Lap records</h2>
+          </header>
+          <div class="records">
+            <div class="field">
+              <span>Circuit</span>
+              <div id="rec-map" class="segmented"></div>
+            </div>
+            <div class="field">
+              <span>Conditions</span>
+              <div id="rec-wet" class="segmented"></div>
+            </div>
+            <div class="records-cols">
+              <div>
+                <h3>Online leaderboard</h3>
+                <p id="rec-status" class="hint"></p>
+                <table class="results-table rec-table"><thead><tr><th>#</th><th>Driver</th><th>Lap</th><th>Conditions</th><th>Assist</th><th>Date</th></tr></thead><tbody id="rec-online"></tbody></table>
+              </div>
+              <div>
+                <h3>Your best laps <small>(this browser)</small></h3>
+                <table class="results-table rec-table"><thead><tr><th>#</th><th>Lap</th><th>Conditions</th><th>Assist</th><th>Date</th></tr></thead><tbody id="rec-local"></tbody></table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section id="screen-howto" class="screen">
         <div class="panel panel-wide">
           <header class="panel-head">
@@ -251,7 +282,7 @@
               <h3>Driving tips</h3>
               <p><b>Driving assist</b> (Settings): with Steering + braking the car follows the racing line and brakes for the corners itself, so you can just hold the gas; press left or right to pass a car or to turn into the pit lane. Braking only leaves the steering to you, Off (the default) gives no help. In the rain every car has less grip, so it turns less at speed.</p>
               <p><b>Braking marker</b> (Settings): red and amber chevrons on the road show where to start braking for the next corner at your current speed. Brake when you reach them. A short tap of a steering key turns the wheel a little, holding it turns more. A gamepad works too: RT gas, LT brake, left stick to steer, A boost, X handbrake, Y camera, Start pause.</p>
-              <p>The minimap names the next corner as you come up to it. In an online room, send quick chat messages from the lobby, or in the race with the 💬 button or the keys 1-8. After the race, <b>Watch replay</b> on the results screen shows your last lap again with TV cameras.</p>
+              <p>The minimap names the next corner as you come up to it. In an online room, send quick chat messages from the lobby, or in the race with the 💬 button or the keys 1-8. After the race, <b>Watch replay</b> on the results screen shows your last lap again with TV cameras. <b>Records</b> on the main menu lists your best laps and the online leaderboard for each circuit. If your connection drops or the page reloads during an online race, open the game again in the same browser within 30 seconds: you go straight back into the race where you were.</p>
               <p>Brake before the corner, not in it. Grass is slow and the barriers cost speed. Boost drains while held and needs a moment to recharge, so save it for the straights. Press C to switch between the chase and cockpit cameras. Laps only count if you drive the whole circuit in the right direction.</p>
               <h3>On a phone or tablet</h3>
               <p>Steer with the round arrows on the left. The gas and brake pedals are on the right. To boost, keep holding the gas and push your finger upward; slide back down to stop boosting. The game is always shown in landscape: hold the phone sideways. On Android the game goes full screen at your first tap. On iPhone, Safari cannot hide its bars: tap Share, then Add to Home Screen, and open the game from that icon to play full screen.</p>

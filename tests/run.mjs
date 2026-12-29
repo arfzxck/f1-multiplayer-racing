@@ -499,7 +499,8 @@ await test('13. rematch: same room, same players, a new race starts', async () =
   for (const k of clients) assert.equal(k.room.me.status, 'results');
   assert.equal(gridCandidates(host.room.players).length, 6, 'everyone on the results screen is eligible');
   const firstRace = host.race.raceId;
-  assert.ok(host.race.hostStart(gridCandidates(host.room.players), 1));
+  // Two laps: long enough for the disconnect tests below (the grace time is 30 s).
+  assert.ok(host.race.hostStart(gridCandidates(host.room.players), 2));
   await run(hub, clients, 6500, () => clients.every((k) => k.goAt));
   for (const k of clients) {
     assert.equal(k.race.phase, 'racing');
@@ -1432,6 +1433,151 @@ console.log('Replay');
     const sp = race.recorder.span();
     assert.ok(sp.to - sp.from <= REPLAY.KEEP_S * 1000 + 100 && sp.to - sp.from > (REPLAY.KEEP_S - 5) * 1000, `kept ${(sp.to - sp.from) / 1000} s`);
     assert.ok(race.recorder.d.length <= REPLAY.HZ * REPLAY.KEEP_S * 8, 'fixed memory');
+  });
+}
+// ---------------------------------------------------------------------------
+console.log('Lap records');
+{
+  const R = await import('../src/multiplayer/Records.js');
+  const memStore = () => {
+    const m = new Map();
+    return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) };
+  };
+  await test('records: impossible laps and bad values are refused; names are cleaned', () => {
+    const t = new Track('suzuka');
+    assert.equal(R.makeRecord({ track: t, name: 'Ann', lapMs: R.minLapMs(t) - 1, weather: 'day', assist: 'off' }), null, 'faster than possible');
+    assert.equal(R.makeRecord({ track: t, name: 'Ann', lapMs: 700000, weather: 'day', assist: 'off' }), null, 'too slow');
+    assert.equal(R.makeRecord({ track: t, name: 'Ann', lapMs: null, weather: 'day', assist: 'off' }), null, 'no lap');
+    const r = R.makeRecord({ track: t, name: '  <b>Ann</b>  ', lapMs: 26431.7, weather: 'snow', assist: 'cheat' });
+    assert.deepEqual(r, { track: 'suzuka', name: 'bAnn/b', lap_ms: 26432, weather: 'day', assist: 'off' });
+  });
+  await test('records: this browser keeps the ten best laps per circuit, quickest first', () => {
+    const t = new Track('italy');
+    const st = memStore();
+    const places = [];
+    for (let i = 0; i < 14; i++) places.push(R.saveLocal(R.makeRecord({ track: t, name: 'Me', lapMs: 30000 - i * 100, weather: 'day', assist: 'off' }), st, 1000 + i));
+    assert.equal(places.at(-1), 1, 'each faster lap is the new best');
+    const board = R.localBoard('italy', st);
+    assert.equal(board.length, 10);
+    assert.ok(board.every((b, i) => i === 0 || b.lap_ms >= board[i - 1].lap_ms), 'sorted');
+    assert.equal(R.saveLocal(R.makeRecord({ track: t, name: 'Me', lapMs: 40000, weather: 'day', assist: 'off' }), st, 99), 0, 'a slow lap is not kept');
+    assert.deepEqual(R.localBoard('monaco', st), []);
+  });
+  await test('records: the online board shows each driver once with their best lap; a missing table is reported', async () => {
+    const rows = [
+      { name: 'Ann', lap_ms: 27000 },
+      { name: 'Bob', lap_ms: 26500 },
+      { name: 'ann', lap_ms: 26000 },
+      { name: 'Cy', lap_ms: 28000 },
+    ];
+    assert.deepEqual(R.bestPerDriver(rows).map((r) => [r.name, r.lap_ms]), [['ann', 26000], ['Bob', 26500], ['Cy', 28000]]);
+    // A stand-in for the Supabase client: records the query, answers with rows or an error.
+    const fake = (answer) => {
+      const calls = [];
+      const q = { eq: (...a) => (calls.push(['eq', ...a]), q), neq: (...a) => (calls.push(['neq', ...a]), q), order: () => q, limit: async () => answer, select: () => q, insert: async (rec) => (calls.push(['insert', rec]), answer) };
+      return { calls, from: (tb) => (calls.push(['from', tb]), q) };
+    };
+    const ok = fake({ data: rows, error: null });
+    assert.deepEqual((await R.fetchBoard(ok, 'suzuka', true)).rows.length, 3);
+    assert.deepEqual(ok.calls.slice(0, 3), [['from', 'lap_records'], ['eq', 'track', 'suzuka'], ['eq', 'weather', 'rain']]);
+    const missing = fake({ data: null, error: { code: 'PGRST205', message: "Could not find the table 'public.lap_records' in the schema cache" } });
+    assert.deepEqual(await R.fetchBoard(missing, 'suzuka'), { error: 'missing' });
+    assert.equal(await R.sendRecord(missing, { track: 'suzuka' }), false);
+    assert.deepEqual(await R.fetchBoard(null, 'suzuka'), { error: 'offline' });
+    const ins = fake({ error: null });
+    assert.equal(await R.sendRecord(ins, { track: 'suzuka', lap_ms: 26000 }), true);
+    assert.deepEqual(ins.calls.at(-1), ['insert', { track: 'suzuka', lap_ms: 26000 }]);
+  });
+  await test('records: every circuit id fits the table\'s format, and a real lap passes the speed check', () => {
+    for (const def of TRACKS) {
+      assert.match(def.id, /^[a-z]{3,16}$/);
+      const t = new Track(def.id);
+      assert.ok(R.minLapMs(t) > 10000, `${def.name}: the quickest possible lap is above the table's 10 s floor`);
+    }
+  });
+}
+// ---------------------------------------------------------------------------
+console.log('Rejoining a race');
+{
+  // Three drivers in a room; a race at Suzuka.
+  const setup = async (laps = 3) => {
+    const h = new Hub();
+    const cs = [0, 1, 2].map((i) => makeClient(h, i));
+    track.load('suzuka');
+    const code = await cs[0].room.create({ name: 'Host', color: 'ferrari', design: 'arrow' });
+    await run(h, cs, 300);
+    for (const c of cs.slice(1)) await c.room.join(code, { name: c.name, color: COLOR_IDS[c.i + 3], design: 'arrow' });
+    await run(h, cs, 1500);
+    cs[0].race.hostStart(cs[0].room.players, laps, 'suzuka', 'normal', 'day');
+    return { h, cs, code };
+  };
+  await test('rejoin: a driver who drops out mid-race comes back with the same id, carries on from where they were, and finishes', async () => {
+    const { h, cs, code } = await setup(3);
+    await run(h, cs, 4500 + 40000); // countdown, then a good part of the race
+    const gone = cs[2];
+    const id = gone.room.id;
+    const laps = gone.race.me.tracker.crossings;
+    const where = { x: gone.race.me.car.x, y: gone.race.me.car.y };
+    assert.ok(laps >= 2, `well into the race (${laps} crossings)`);
+    // The page reloads: the connection goes (no goodbye), and a new page comes back 4 s later.
+    gone.room.leave();
+    const rest = cs.slice(0, 2);
+    await run(h, rest, 4000);
+    for (const c of rest) assert.equal(c.race.entries.get(id).dnf, false, 'not retired yet');
+    const back = makeClient(h, 2);
+    back.room = new RoomManager(() => h.transport(), id);
+    back.room.clock = () => T;
+    back.race.detachRoom();
+    back.race.attachRoom(back.room);
+    let rejoined = 0;
+    back.race.on('rejoined', () => rejoined++);
+    await back.room.join(code, { name: gone.name, color: 'mclaren', design: 'arrow' }, { rejoin: true, wait: async () => {} });
+    back.race.askResume();
+    const all = [...rest, back];
+    await run(h, all, 3000, () => back.race.active);
+    assert.ok(back.race.active, 'racing again');
+    assert.equal(rejoined, 1);
+    assert.equal(back.race.raceId, cs[0].race.raceId, 'the same race');
+    assert.equal(back.race.me.tracker.crossings, laps, 'the laps already done are kept');
+    assert.ok(Math.hypot(back.race.me.car.x - where.x, back.race.me.car.y - where.y) < 220, 'the car stands where it was last seen');
+    await run(h, all, 120000, () => all.every((c) => c.results));
+    for (const c of all) {
+      const row = c.results.find((r) => r.id === id);
+      assert.ok(row && row.finished && !row.dnf, `${c.name}: the driver who came back is classified as a finisher`);
+    }
+    for (const c of all) c.room.leave();
+  });
+  await test('rejoin: leaving on purpose retires the driver at once; dropping out for good retires them after the grace time', async () => {
+    const { h, cs } = await setup(3);
+    await run(h, cs, 4500 + 8000);
+    const quitter = cs[1];
+    const qid = quitter.room.id;
+    quitter.race.sayBye();
+    quitter.room.leave();
+    const rest = [cs[0], cs[2]];
+    await run(h, rest, 600);
+    for (const c of rest) assert.equal(c.race.entries.get(qid).dnf, true, 'retired straight away');
+    const dropped = cs[2];
+    const did = dropped.room.id;
+    dropped.room.leave();
+    await run(h, [cs[0]], RACE.DC_GRACE_MS - 3000);
+    assert.equal(cs[0].race.entries.get(did).dnf, false, 'still waiting for them');
+    await run(h, [cs[0]], 4000);
+    assert.equal(cs[0].race.entries.get(did).dnf, true, 'retired after the grace time');
+    cs[0].room.leave();
+  });
+  await test('rejoin: nobody else can take over a car, and a resume for someone else is ignored', async () => {
+    const { h, cs } = await setup(2);
+    await run(h, cs, 4500 + 5000);
+    const stranger = makeClient(h, 3);
+    await stranger.room.join(cs[0].room.code, { name: 'Late', color: 'haas', design: 'arrow' });
+    stranger.race.askResume();
+    await run(h, [...cs, stranger], 5000);
+    assert.equal(stranger.race.active, false, 'not on the grid: no race to resume');
+    // A resume addressed to another player does nothing.
+    stranger.race._onResume({ to: 'someone-else', start: cs[0].race.startMsg, now: T }, cs[0].room.id);
+    assert.equal(stranger.race.active, false);
+    for (const c of [...cs, stranger]) c.room.leave();
   });
 }
 await test('a hard race is at least two laps', () => {

@@ -167,6 +167,7 @@ export class GameEngine {
     let fly = null;
     const race = app.race;
     app.room?.update();
+    if (app.room && !race.active) race.update(); // between races: asks to rejoin a race just after joining
 
     view.cars.length = 0;
     view.lights = null;

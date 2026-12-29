@@ -67,6 +67,7 @@ export function initMenu(app) {
       else if (act === 'practice') openSolo(false);
       else if (act === 'vsai') openSolo(true);
       else if (act === 'howto') showScreen('howto');
+      else if (act === 'records') app.openRecords?.();
       else if (act === 'settings') showScreen('settings');
     }),
   );

@@ -73,3 +73,11 @@ kbd.wide { width: 220px; } kbd.mid { width: 120px; border-color: #3aa0ff; }
   .menu-nav .btn { padding-top: 9px; padding-bottom: 9px; }
   .menu-status { margin-top: 8px; }
 }
+
+/* Lap records */
+.records-cols { display: grid; grid-template-columns: 3fr 2fr; gap: 18px; margin-top: 8px; }
+.records-cols h3 { font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; margin: 6px 0; }
+.records-cols h3 small { text-transform: none; letter-spacing: 0; opacity: 0.6; font-weight: 400; }
+.rec-table td.me { color: #ffd21a; font-weight: 700; }
+.rec-table td, .rec-table th { white-space: nowrap; }
+@media (max-width: 760px) { .records-cols { grid-template-columns: 1fr; } }

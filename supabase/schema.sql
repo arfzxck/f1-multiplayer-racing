@@ -50,3 +50,36 @@ create policy "results: anyone can read" on public.race_results for select to an
 -- Optional housekeeping, run by hand whenever you like:
 --   delete from public.rooms        where created_at < now() - interval '30 days';
 --   delete from public.race_results where created_at < now() - interval '90 days';
+
+-- ---------------------------------------------------------------------------
+-- Lap records (online leaderboard). Added later: safe to run this whole file again.
+-- Each finished race adds the driver's best lap. The game shows the best lap of each
+-- driver per circuit. Times faster than physically possible are refused by the game,
+-- and every column is limited here; it is still a casual record, not proof.
+create table if not exists public.lap_records (
+  id          bigint generated always as identity primary key,
+  track       text        not null check (track ~ '^[a-z]{3,16}$'),
+  name        text        not null check (char_length(name) between 1 and 14),
+  lap_ms      integer     not null check (lap_ms between 10000 and 600000),
+  weather     text        not null check (weather in ('day', 'night', 'rain')),
+  assist      text        not null check (assist in ('full', 'brake', 'off')),
+  created_at  timestamptz not null default now()
+);
+
+create index if not exists lap_records_board_idx on public.lap_records (track, lap_ms);
+
+alter table public.lap_records enable row level security;
+
+drop policy if exists "laps: anyone can add"  on public.lap_records;
+drop policy if exists "laps: anyone can read" on public.lap_records;
+create policy "laps: anyone can add"  on public.lap_records for insert to anon, authenticated with check (true);
+create policy "laps: anyone can read" on public.lap_records for select to anon, authenticated using (true);
+
+-- Extreme races are 10 to 50 laps: let the room and result records accept them.
+alter table public.rooms        drop constraint if exists rooms_laps_check;
+alter table public.rooms        add  constraint rooms_laps_check        check (laps between 1 and 50);
+alter table public.race_results drop constraint if exists race_results_laps_check;
+alter table public.race_results add  constraint race_results_laps_check check (laps between 1 and 50);
+
+-- Optional housekeeping for the leaderboard, run by hand whenever you like:
+--   delete from public.lap_records where created_at < now() - interval '365 days';

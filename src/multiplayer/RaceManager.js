@@ -63,12 +63,19 @@ export class RaceManager extends Emitter {
       room.onMsg('start', (d, from) => this._onStart(d, from)),
       room.onMsg('s', (d, from) => this._onState(d, from)),
       room.onMsg('end', (d, from) => this._onEnd(d, from)),
+      room.onMsg('resume', (d, from) => this._onResume(d, from)),
+      room.onMsg('bye', (d, from) => this._onBye(d, from)),
+      room.onMsg('wantResume', (d, from) => this._offerResume(from)),
       room.on('left', (p) => this._setConnected(p.id, false)),
-      room.on('joined', (p) => this._setConnected(p.id, true)),
+      room.on('joined', (p) => {
+        this._setConnected(p.id, true);
+        this._offerResume(p.id);
+      }),
     ];
   }
 
   detachRoom() {
+    this._ask = null;
     for (const off of this._offs) off();
     this._offs = [];
     this.room = null;
@@ -130,6 +137,7 @@ export class RaceManager extends Emitter {
 
   _begin(msg, localStart, myId) {
     this.raceId = msg.r;
+    this.startMsg = msg; // kept, so a driver who drops out can be sent the race again
     // Everyone races on the circuit the host announced.
     if (TRACK_IDS.includes(msg.map) && msg.map !== this.track.id) this.track.load(msg.map);
     this.mode = MODE_IDS.includes(msg.mode) && this.track.pit ? msg.mode : 'normal';
@@ -238,7 +246,10 @@ export class RaceManager extends Emitter {
   }
 
   update() {
-    if (!this.active) return;
+    if (!this.active) {
+      this._askAgain();
+      return;
+    }
     const t = this.clock();
     if (this.paused) {
       if (!this.resumeAt) return;
@@ -622,6 +633,111 @@ export class RaceManager extends Emitter {
     } else {
       this.emit('playerFinish', e);
     }
+  }
+
+  // --- leaving and coming back ---------------------------------------------
+
+  /** Tell the room I am leaving this race on purpose: the others retire me at once. */
+  sayBye() {
+    if (this.room && this.active && this.me && !this.me.finished) this.room.send('bye', { r: this.raceId });
+  }
+
+  /**
+   * Just joined a room: if a race of mine is running there, ask the host for it. Asked a
+   * few times, since the host may not list me yet when the first request arrives.
+   */
+  askResume() {
+    this._ask = { next: this.clock() + 700, left: 4 };
+  }
+
+  _askAgain() {
+    const a = this._ask;
+    if (!a || !this.room || this.clock() < a.next) return;
+    this.room.send('wantResume', {});
+    a.left--;
+    a.next = this.clock() + 1500;
+    if (a.left <= 0) this._ask = null;
+  }
+
+  _onBye(d, from) {
+    const e = this.entries.get(from);
+    if (!this.active || !d || d.r !== this.raceId || !e || e.isMe || e.finished || e.dnf) return;
+    e.dnf = true;
+    this.emit('retired', e);
+  }
+
+  /**
+   * Host only: a driver of this race came back into the room (a reload, a closed tab, a
+   * phone that dropped the page). Send them the race and where they were, so they can
+   * carry on: the car stands where it was last seen, with the laps it had done.
+   */
+  _offerResume(id) {
+    if (!this.room || !this.room.isHost || !this.active || !this.startMsg) return;
+    const e = this.entries.get(id);
+    if (!e || e.isMe || e.dnf || e.finished || e.seenFinish !== null) return;
+    const last = e.buf?.last;
+    const tr = e.tracker;
+    this.room.send('resume', {
+      to: id,
+      start: this.startMsg,
+      now: Math.round(this.clock()), // my clock, to place the start on theirs
+      car: last ? { x: last.x, y: last.y, angle: last.angle } : null,
+      lap: { startSector: tr.startSector, expected: tr.expected, current: tr.current, sectorsDone: tr.sectorsDone, crossings: tr.crossings, crossTimes: tr.crossTimes.slice(-60), lastS: tr.lastS, lastT: tr.lastT, progress: tr.progress, base: tr._base },
+      pitted: this.mode === 'hard' && e.pitMs >= PIT.SEEN_STOP_MS,
+    });
+  }
+
+  _onResume(d, from) {
+    if (!this.room || from !== this.room.hostId || this.active) return;
+    if (!d || d.to !== this.room.id || !d.start || typeof d.start.r !== 'string' || !Array.isArray(d.start.grid) || typeof d.start.at !== 'number' || typeof d.now !== 'number') return;
+    const myId = this.room.id;
+    if (!d.start.grid.some((g) => g && g.id === myId)) return;
+    // The start on my clock: from the measured offset if there is one, otherwise from the
+    // host's clock at the moment it sent this.
+    const localStart = this.room.rtt !== null ? d.start.at - this.room.offset : this.clock() - (d.now - d.start.at);
+    this._begin(d.start, localStart, myId);
+    const me = this.me;
+    const car = me.car;
+    const c = d.car;
+    if (c && [c.x, c.y, c.angle].every(Number.isFinite)) {
+      const near = this.track.nearest(c.x, c.y, -1, {});
+      if (near.dist <= this.track.maxLimit) {
+        car.x = c.x;
+        car.y = c.y;
+        car.angle = c.angle;
+        car.vx = 0;
+        car.vy = 0;
+        car.hint = -1;
+        this.track.nearest(car.x, car.y, -1, car.near);
+        car.hint = car.near.idx;
+      }
+    }
+    const l = d.lap;
+    const K = this.track.sectors;
+    if (l && Number.isInteger(l.crossings) && l.crossings >= 0 && l.crossings <= this.laps + 1 && Array.isArray(l.crossTimes) && [l.expected, l.current, l.startSector].every((v) => Number.isInteger(v) && v >= 0 && v < K)) {
+      const tr = me.tracker;
+      tr.startSector = l.startSector;
+      tr.expected = l.expected;
+      tr.current = l.current;
+      tr.sectorsDone = Number(l.sectorsDone) || 0;
+      tr.crossings = l.crossings;
+      tr.crossTimes = l.crossTimes.filter(Number.isFinite);
+      tr.progress = Number(l.progress) || tr.progress;
+      tr._base = Number(l.base) || tr._base;
+      // Carry on from where the car stands now, not where it was last timed.
+      tr.resync(car.near.s, Math.max(0, this.raceTime()));
+    }
+    if (d.pitted) me.pits = 1;
+    if (this.mode === 'extreme') me.tyreFit = Math.max(1, me.tracker.crossings);
+    const rt = this.raceTime();
+    if (rt >= 0) {
+      this.phase = 'racing';
+      this.simT = rt;
+      this.recorder.reset([...this.entries.values()]);
+      this.emit('go');
+    }
+    this._ask = null;
+    this.emit('rejoined');
   }
 
   _setConnected(id, connected) {

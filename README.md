@@ -133,6 +133,15 @@ Every circuit has a racing line worked out when it loads (`src/game/RacingLine.j
 
 The computer drivers use the same controls as a player (throttle, brake, steering, boost) and go through the same physics, barriers, laps and pit stops. Easy, Medium and Hard drive the same car as you. The Expert's car has 1.2 times the engine power and 1.25 times the cornering grip, which puts it about halfway between Hard and F1 Driver on every circuit. The F1 Driver's car is stronger: 1.6 times the engine power and 1.7 times the cornering grip (`acc` and `lat` in `AI_LEVELS`), which is what brings its laps down to about 32 seconds at Sepang. At Suzuka it gets a little less (1.3 and 1.5, in `tune`) for laps of about 26.3 seconds; the top speed is the same as yours. A mistake is a corner taken too fast, so the car runs wide and loses time. Cars touch in VS AI, as they do in an online race: a bump pushes both cars apart and costs speed, and the player feels the hit. Cars that have taken the flag and cars on the pit lane pass through each other. A computer driver that catches a slower car moves out and passes it on a straight, on the side nearer the racing line; in braking zones and corners it follows instead, unless it is already alongside, and it leaves room for a car beside it. The logic is in `src/game/AIDriver.js` (`traffic`) and `resolvePair` in `src/game/Collision.js`.
 
+## Lap records
+
+Menu → **Records**: the lap records for each circuit, in all conditions, dry (day and night) or rain.
+
+- **Your best laps** (right): every lap you complete, in a race or in Practice Laps, is kept in this browser, the best ten per circuit. A new best shows a message during the race.
+- **Online leaderboard** (left): the best lap of each driver, top 20 per circuit, with the conditions, the driving assist used and the date. Your laps are sent when they beat your best of the session. It needs the `lap_records` table in Supabase: run [`supabase/schema.sql`](supabase/schema.sql) once in the Supabase SQL Editor (it is safe to run again; it only adds what is missing). Until then the Records screen says the online board is not set up, and everything else works the same.
+
+A lap faster than a car could possibly go (flat out on boost the whole way) is refused by the game, and the table only accepts sensible values. The site uses the public key, though, so the board is a casual record, not proof: someone determined could post a made-up time.
+
 ## Corner names, quick chat and replays
 
 **Corner names.** The best-known corners of every circuit (Eau Rouge, Copse, 130R, Sainte Dévote, Parabolica, ...) are marked with a small dot on the minimap. Coming up to one, its dot turns yellow and its name appears next to it. Corners without a well-known name show their official turn number. The circuits are simplified outlines, so a name marks the bend that stands for that part of the real track. The list is in `src/game/CornerNames.js`.
@@ -165,7 +174,7 @@ Online play does not work until the site knows which Supabase project to use. Un
 
    If you would rather not commit them, leave the file empty and add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as repository **variables** under **Settings → Secrets and variables → Actions → Variables**. The deploy workflow passes them to the build. They still end up in the published JavaScript, because a browser game has to know them.
 
-5. **Create the database tables (optional).** The game runs on Realtime alone. If you also want a record of rooms and race results, open the **SQL Editor** in Supabase, paste the contents of [`supabase/schema.sql`](supabase/schema.sql) and run it. Without the tables the game works the same; it just logs a note in the browser console that nothing was saved.
+5. **Create the database tables (optional).** The game runs on Realtime alone. If you also want the online lap records leaderboard and a record of rooms and race results, open the **SQL Editor** in Supabase, paste the contents of [`supabase/schema.sql`](supabase/schema.sql) and run it. Without the tables the game works the same; it just logs a note in the browser console that nothing was saved.
 6. **Row Level Security.** `schema.sql` already enables RLS on both tables and adds policies that allow inserting and reading only. There is nothing else to switch on. Do not disable RLS on these tables.
 7. **Realtime.** Broadcast and Presence need no per-table setup. Check one setting: **Realtime → Settings → Allow public access** must be on (it is by default). The game uses public channels named `f1mp:<room code>`.
 8. **Test it.** Open the site in two different browsers, or on two devices. Create a room in one, join with the code in the other, press Ready in both, and start the race from the host.
@@ -205,7 +214,7 @@ There is no central game server and no room object stored anywhere.
 - **The host is whoever joined first.** Every client works this out the same way from the roster, so when the host leaves, the next player becomes host without any hand-over.
 - **Each player simulates only their own car** and broadcasts its position 10 times per second. Other cars are drawn slightly in the past and interpolated, so they move smoothly despite network delay.
 - **The countdown is synchronised.** Each client measures the difference between its clock and the host's, and the host announces a start time. In tests, six clients whose clocks differed by up to 5 seconds got the green light within 35 ms of each other.
-- **Disconnections.** A racer who drops out has 12 seconds to come back before being retired. After the winner finishes, everyone else has 30 seconds to finish.
+- **Disconnections and rejoining.** A racer who drops out (lost connection, page reloaded, tab closed, phone switched away) has 30 seconds to come back before being retired. While racing in a room the browser remembers the room and the player's id, so reloading the page, or opening the invite link again in the same browser, goes straight back into the room. The host (or, if the host is the one who dropped out, the new host) then sends the race back: the car stands where the others last saw it, with the laps and lap times it had done, and carries on from there (from a standstill, so dropping out always costs time). In Hard mode a pit stop the others saw is kept; in Extreme mode the car comes back on fresh tyres. A player who presses Leave is retired straight away, so nobody waits 30 seconds for them. Joining from another browser or device does not count as rejoining. After the winner finishes, everyone else has 30 seconds to finish.
 
 ## Security: what a browser-only game can and cannot guarantee
 
@@ -224,7 +233,7 @@ What it does not prevent:
 - A player who modifies their own game can drive with altered physics that stay within plausible speeds (for example more grip). Other clients cannot tell.
 - Anyone who knows a room code can join that room while it has free seats. Codes are random, and a room holds 6 players.
 - Someone could flood a room with messages to disrupt it. Supabase rate limits apply, but there is no moderation.
-- The optional database tables accept inserts from anyone, within the size and format limits in `schema.sql`. Treat saved results as a casual record, not as proof.
+- The optional database tables (rooms, race results, lap records) accept inserts from anyone, within the size and format limits in `schema.sql`. Treat saved results and lap records as a casual record, not as proof.
 
 For a game between friends this is a reasonable level. Ranked or prize play would need a server that simulates the race itself.
 

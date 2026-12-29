@@ -7,7 +7,7 @@ import { canFullscreen, enterFullscreen, guardTouch, initViewport, isStandalone,
 
 import { MIN_PLAYERS } from './utils/Constants.js';
 import { formatTime } from './utils/Helpers.js';
-import { loadPlayerId, loadProfile, loadSettings, saveSettings, storePlayerId } from './utils/Storage.js';
+import { loadPlayerId, loadProfile, loadSettings, rejoinId, saveSettings, storePlayerId, storeRejoin } from './utils/Storage.js';
 import { Track } from './game/Track.js';
 import { Input } from './game/Input.js';
 import { GameEngine } from './game/GameEngine.js';
@@ -15,7 +15,7 @@ import { AudioManager } from './audio/AudioManager.js';
 import { RoomManager, newPlayerId } from './multiplayer/RoomManager.js';
 import { RaceManager } from './multiplayer/RaceManager.js';
 import { gridCandidates, normalizeCode, notReady, raceInProgress } from './multiplayer/PlayerManager.js';
-import { SupabaseTransport, isSupabaseConfigured, saveResults, saveRoom, supabaseConfigProblem } from './multiplayer/SupabaseClient.js';
+import { SupabaseTransport, getSupabase, isSupabaseConfigured, saveResults, saveRoom, supabaseConfigProblem } from './multiplayer/SupabaseClient.js';
 import { LocalTransport } from './multiplayer/LocalTransport.js';
 import { $, closeModal, currentScreen, modal, showScreen, toast } from './ui/Dom.js';
 import { initMenu } from './ui/MainMenu.js';
@@ -26,6 +26,8 @@ import { initSettings } from './ui/Settings.js';
 import { initPitGame } from './ui/PitGame.js';
 import { initChat } from './ui/Chat.js';
 import { replayWindow } from './game/Replay.js';
+import { initRecords } from './ui/RecordsScreen.js';
+import { localBoard, makeRecord, saveLocal, sendRecord } from './multiplayer/Records.js';
 
 const params = new URLSearchParams(location.search);
 const localMode = params.get('local') === '1';
@@ -116,6 +118,7 @@ const menu = initMenu(app);
 const lobby = initLobby(app);
 const hud = initHUD(app);
 const chat = initChat(app);
+initRecords(app);
 const results = initResults(app);
 const settingsUi = initSettings(app);
 app.engine.onFrame = (dt) => {
@@ -220,17 +223,20 @@ app.connectRoom = async (kind, code) => {
     return;
   }
   if (app.room) app.leaveRoom(false);
-  const room = new RoomManager(() => (app.backend === 'local' ? new LocalTransport() : new SupabaseTransport()), playerId);
+  // Back to a race I dropped out of: use the same player id, so the host can hand my car back.
+  const back = kind === 'join' ? rejoinId(normalizeCode(code)) : null;
+  const room = new RoomManager(() => (app.backend === 'local' ? new LocalTransport() : new SupabaseTransport()), back || playerId);
   room.on('identity', (id) => {
     playerId = id;
     storePlayerId(id);
   });
   if (kind === 'create') await room.create({ ...app.profile, map: app.settings.map, mode: app.settings.mode, weather: app.settings.weather, laps: app.settings.mode === 'extreme' ? app.settings.xLaps : undefined });
-  else await room.join(code, app.profile);
+  else await room.join(code, app.profile, { rejoin: !!back });
 
   app.room = room;
   app.solo = false;
   app.race.attachRoom(room);
+  if (kind === 'join') app.race.askResume(); // in case a race of mine is running here
   chat.attach(room);
   if (room.me.color !== app.profile.color) toast(`${app.profile.color} was taken, so you got the ${room.me.color} car.`);
 
@@ -275,6 +281,8 @@ app.connectRoom = async (kind, code) => {
 };
 
 app.leaveRoom = (toMenu = true) => {
+  app.race.sayBye(); // leaving on purpose: the others retire me now
+  storeRejoin(null);
   stopReplay();
   pitGame.stop();
   chat.clear();
@@ -351,6 +359,7 @@ race.on('end', () => {
 });
 race.on('start', () => {
   stopReplay();
+  if (app.room) storeRejoin(app.room.code, app.room.id);
   pitGame.stop();
   clearTimeout(endTimer);
   closeModal();
@@ -373,6 +382,7 @@ race.on('go', () => {
   app.audio.play('go');
 });
 race.on('lap', ({ lap, lapTime }) => {
+  recordLap(lapTime);
   hud.setLastLap(lapTime);
   app.audio.play('lap');
   if (lap === race.laps) hud.banner('Final lap', `Last lap ${formatTime(lapTime)}`);
@@ -382,10 +392,28 @@ race.on('finish', ({ time, position }) => {
   app.audio.play('finish');
   const waiting = [...race.entries.values()].some((e) => !e.finished && !e.dnf);
   hud.banner(`Finished P${position}`, waiting ? `${formatTime(time)} · waiting for the others` : formatTime(time), 0);
+  const ct = race.me.tracker.crossTimes;
+  if (ct.length >= 2) recordLap(ct[ct.length - 1] - ct[ct.length - 2]); // the last lap
 });
+
+// Lap records: every lap I complete is kept in this browser (the best ten per circuit);
+// the online leaderboard gets a lap when it beats my best of this session.
+let sessionBest = Infinity;
+race.on('start', () => (sessionBest = Infinity));
+function recordLap(ms) {
+  const rec = makeRecord({ track: app.track, name: race.me.car.name, lapMs: ms, weather: race.weather, assist: app.settings.assist });
+  if (!rec) return;
+  const best = localBoard(rec.track)[0];
+  if (saveLocal(rec) === 1 && best) toast(`New personal best on ${app.track.name}: ${formatTime(rec.lap_ms)}`, 'good');
+  if (rec.lap_ms < sessionBest) {
+    sessionBest = rec.lap_ms;
+    if (app.backend === 'supabase') sendRecord(getSupabase(), rec);
+  }
+}
 race.on('playerFinish', (e) => toast(`${e.car.name} finished`));
 race.on('retired', (e) => toast(`${e.car.name} disconnected and is out of the race`));
 race.on('startedWithoutMe', () => toast('A race started without you. Get ready for the next one.'));
+race.on('rejoined', () => toast('Back in the race. Your car is where it was last seen.', 'good'));
 race.on('end', (table) => {
   const raceId = race.raceId;
   const laps = race.laps;
@@ -570,6 +598,14 @@ if (app.engine.failed) {
   });
 }
 
-// Invite links open straight on the join form.
+// Invite links open straight on the join form. After a reload during a race in that room,
+// go straight back in.
 const invited = normalizeCode(params.get('room'));
-if (invited.length === 6) menu.openPlay('join', invited);
+if (invited.length === 6 && rejoinId(invited) && app.backend) {
+  toast('Rejoining your race…');
+  app.connectRoom('join', invited).catch((err) => {
+    storeRejoin(null);
+    toast(err.message || 'Could not rejoin.');
+    menu.openPlay('join', invited);
+  });
+} else if (invited.length === 6) menu.openPlay('join', invited);

@@ -52,6 +52,7 @@ export class RoomManager extends Emitter {
     });
     // Quick chat: an id from QUICK_CHAT, at most one message per CHAT_GAP_MS per player.
     this._chatAt = new Map();
+    this._leftAt = new Map(); // when each player left the roster
     this.onMsg('chat', (d, from) => {
       const msg = QUICK_CHAT.find((q) => q.id === d?.c);
       const p = this.players.find((q) => q.id === from);
@@ -86,10 +87,20 @@ export class RoomManager extends Emitter {
     throw new RoomError('create_failed', 'Could not create a room. Please try again.');
   }
 
-  async join(rawCode, profile) {
+  /**
+   * `rejoin`: coming back to a race after dropping out, with the same player id. The old
+   * connection may still be listed for a few seconds, so wait for it to go before
+   * deciding this is a second tab.
+   */
+  async join(rawCode, profile, { rejoin = false, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
     const code = normalizeCode(rawCode);
     if (!isValidCode(code)) throw new RoomError('bad_code', 'Room codes are 6 letters or digits.');
     let state = await this._connect(code);
+    for (let i = 0; rejoin && state[this.id] && i < 5; i++) {
+      this._drop();
+      await wait(2500);
+      state = await this._connect(code);
+    }
     if (state[this.id]) {
       // Same identity already in the room (for example a duplicated browser tab).
       this._drop();
@@ -267,7 +278,11 @@ export class RoomManager extends Emitter {
     }
 
     for (const p of this.players) if (!previous.some((q) => q.id === p.id)) this.emit('joined', p);
-    for (const p of previous) if (!this.players.some((q) => q.id === p.id)) this.emit('left', p);
+    for (const p of previous) {
+      if (this.players.some((q) => q.id === p.id)) continue;
+      this._leftAt.set(p.id, this.clock());
+      this.emit('left', p);
+    }
     this.emit('players', this.players);
   }
 
@@ -365,8 +380,10 @@ export class RoomManager extends Emitter {
   _onMessage(m) {
     if (!this.active || !m || typeof m.e !== 'string' || typeof m.f !== 'string') return;
     if (m.f === this.id) return;
-    // Only players in the roster may talk to the room.
-    if (!this.players.some((p) => p.id === m.f)) return;
+    // Only players in the roster may talk to the room; a goodbye may arrive just after
+    // its sender has left the roster.
+    const listed = this.players.some((p) => p.id === m.f);
+    if (!listed && !(m.e === 'bye' && this.clock() - (this._leftAt.get(m.f) ?? -Infinity) < 5000)) return;
     const set = this._handlers.get(m.e);
     if (!set) return;
     for (const fn of [...set]) {

@@ -75,3 +75,26 @@ export function storePlayerId(id) {
     /* ignore */
   }
 }
+
+// Rejoining: while I race in a room, remember the room and my player id, so after a
+// reload, a closed tab or a phone that dropped the page I can come straight back.
+const REJOIN_KEY = 'f1mp.rejoin.v1';
+const REJOIN_MAX_AGE = 10 * 60 * 1000;
+export function storeRejoin(code, id) {
+  try {
+    if (code && id) localStorage.setItem(REJOIN_KEY, JSON.stringify({ code, id, at: Date.now() }));
+    else localStorage.removeItem(REJOIN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+/** The player id to rejoin room `code` with, or null. */
+export function rejoinId(code) {
+  try {
+    const r = JSON.parse(localStorage.getItem(REJOIN_KEY));
+    if (r && r.code === code && typeof r.id === 'string' && Date.now() - r.at < REJOIN_MAX_AGE) return r.id;
+  } catch {
+    /* ignore */
+  }
+  return null;
+}

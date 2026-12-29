@@ -158,7 +158,7 @@ export const NET = {
 export const RACE = {
   COUNTDOWN_MS: 5500,
   FINISH_GRACE_MS: 30000, // time the rest of the field gets after the winner finishes
-  DC_GRACE_MS: 12000, // a disconnected racer is retired after this long
+  DC_GRACE_MS: 30000, // a racer who dropped out is retired after this long (time to rejoin)
   END_WAIT_MS: 1200,
   CLAIM_TOLERANCE_MS: 1500,
   MAX_CLAIM_LEAD_MS: 2500,
