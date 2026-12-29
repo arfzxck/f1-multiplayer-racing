@@ -1133,11 +1133,12 @@ export class Renderer3D {
       }
       if (mine) {
         // A high seat: the wheel and hands along the bottom, the nose and front tyres below a clear road.
-        mine.group.updateMatrixWorld();
-        cam.position.copy(mine.group.localToWorld(mine.model ? this._eye.set(0.9, 9.4, 0) : this._eye.set(-1.6, 11.7, 0)));
-        cam.position.x += jx * 0.4;
-        cam.position.y += jy * 0.4;
-        cam.lookAt(mine.group.localToWorld(this._eye.set(120, 1, 0)));
+        // The view turns with the same slightly smoothed heading the old cockpit camera used,
+        // rather than snapping to every small twitch of the car.
+        const ex = mine.model ? 0.9 : -1.6;
+        const ey = mine.model ? 9.4 : 11.7;
+        cam.position.set(car.x + Math.cos(car.angle) * ex + jx * 0.4, ey + h + jy * 0.4, car.y + Math.sin(car.angle) * ex);
+        cam.lookAt(cam.position.x + fx * 120, 1 + h, cam.position.z + fy * 120);
         cam.fov = 96 + speedN * 6; // ultra-wide, like a phone's 0.5x lens
       } else if (o.mode === 'cockpit') {
         cam.position.set(car.x + fx * 4 + jx, 13.5 + jy + h, car.y + fy * 4);
