@@ -1,6 +1,6 @@
 # F1 Multiplayer Racing
 
-A 3D arcade racing game for the browser. Up to 6 players race each other in real time on a choice of five circuits. One player creates a room, shares the 6-character code, and everyone else joins with it.
+A 3D arcade racing game for the browser. Up to 6 players race each other in real time on any of the 22 circuits of the 2026 season, plus two extras. One player creates a room, shares the 6-character code, and everyone else joins with it.
 
 **Play:** https://arfzxck.github.io/f1-multiplayer-racing/
 
@@ -25,17 +25,38 @@ On a phone the game is always shown in landscape. If the phone is held upright t
 
 ## Circuits
 
+All 22 circuits of the 2026 season, in calendar order (Bahrain and Saudi Arabia were cancelled that year), plus Sepang and the Nürburgring.
+
 | Circuit | Character |
 | --- | --- |
+| Melbourne | Fast park circuit around a lake |
+| Shanghai | The snail, a hairpin and a 1.2 km back straight |
 | Suzuka | Figure of eight: the back straight crosses the lap on a bridge. Esses, hairpin, chicane |
-| Sepang | Two long straights joined by a big hairpin, fast sweepers |
-| Qatar | Desert circuit: a very long start straight, then fast, flowing corners with two tight lefts |
-| Nürburgring | Diagonal start straight, sharp first corner, the arena, a long run down to the far hairpin and back up to the long diagonal and the chicane |
+| Miami | Around the stadium: fast esses, a slow chicane, a long back straight |
+| Montreal | Island circuit: chicanes, a hairpin and the final chicane wall |
 | Monaco | Narrow streets with walls right at the kerb, a tight hairpin and a tunnel |
+| Barcelona | Long main straight, a sweeping turn 3 and a tight final sector |
+| Spielberg | Short and quick: three long uphill and downhill straights |
+| Silverstone | Very fast: Copse, Maggotts, Becketts and Stowe |
+| Spa | The longest lap: La Source, Eau Rouge and the Kemmel straight |
+| Budapest | Twisty and tight in a valley: hard to pass |
+| Zandvoort | Seaside dunes, banked corners, a roller coaster of a lap |
+| Monza | Temple of speed: long straights, chicanes and the Parabolica |
+| Madrid | New for 2026: a street and park lap with a steeply banked turn |
+| Baku | City streets: a narrow castle section and a 2 km flat-out run |
+| Marina Bay | Night street circuit: twenty corners between the walls |
+| Austin | Uphill turn 1, fast esses and a long back straight |
+| Mexico City | High altitude: a very long run to turn 1 and the stadium section |
+| Interlagos | Anticlockwise and hilly: the Senna S and a long uphill finish |
+| Las Vegas | Night race down the Strip: a 1.9 km straight |
+| Qatar | Desert circuit: a very long start straight, then fast, flowing corners with two tight lefts |
+| Yas Marina | Season finale at sunset: two long straights and a marina section |
+| Sepang (not on the 2026 calendar) | Two long straights joined by a big hairpin, fast sweepers |
+| Nürburgring (not on the 2026 calendar) | Diagonal start straight, sharp first corner, the arena, a long run down to the far hairpin and back up to the long diagonal and the chicane |
 
 Pick the circuit on the setup screen that opens when you press VS AI or Practice Laps. For a room, the host picks it when creating the room and can change it in the lobby; everyone races on it.
 
-All five are hand-drawn approximations that follow the corner sequence and overall shape of the real places. They are not surveyed copies and use no official branding. Circuits are defined in `src/game/Tracks.js` as a list of corner points, so adding another is a matter of adding one entry (`npm test` checks that a new layout closes, only crosses itself at a bridge, has a usable pit lane and can be lapped).
+All of them are hand-drawn approximations that follow the corner sequence, direction and overall shape of the real places, scaled to laps of about 13 to 18 thousand units. They are not surveyed copies and use no official branding. Circuits are defined in `src/game/Tracks.js` and `src/game/Tracks2026.js` as a list of corner points; the 2026 additions get their grandstands, pit building and other buildings placed automatically (`src/game/Scenery.js`), so adding another is a matter of adding one entry (`npm test` checks that a new layout closes, only crosses itself at a bridge, has a usable pit lane and can be lapped).
 
 ## Game modes
 

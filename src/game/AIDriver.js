@@ -21,7 +21,7 @@ import { racingLine } from './RacingLine.js';
  * tune:    values that differ on one circuit, by circuit id (sets the lap time there)
  */
 export const AI_LEVELS = [
-  { id: 'easy', name: 'Easy', blurb: 'Stays near the middle of the road, brakes early, gets corners wrong fairly often', grip: 0.45, brake: 0.45, top: 0.82, line: 0.2, boost: false, mistake: 0.1, maxMistakes: null, pitMs: 5200 },
+  { id: 'easy', name: 'Easy', blurb: 'Stays near the middle of the road, brakes early, gets corners wrong fairly often', grip: 0.45, brake: 0.45, top: 0.82, line: 0.2, boost: false, mistake: 0.1, maxMistakes: null, pitMs: 5200, tune: { china: { top: 0.76, grip: 0.42 } } },
   { id: 'medium', name: 'Medium', blurb: 'A fair club racer: half a racing line, not on the limit, the odd mistake', grip: 0.58, brake: 0.6, top: 0.93, line: 0.5, boost: false, mistake: 0.05, maxMistakes: null, pitMs: 3800 },
   { id: 'hard', name: 'Hard', blurb: 'Quick and consistent, most of the racing line, uses the boost, rarely slips up', grip: 0.7, brake: 0.78, top: 0.98, line: 0.8, boost: true, mistake: 0.02, maxMistakes: 3, pitMs: 2800 },
   { id: 'expert', name: 'Expert', blurb: 'Between Hard and F1 Driver: nearly the full racing line, late braking, a slightly stronger car, at most one mistake a race', grip: 0.78, brake: 0.88, top: 1, line: 0.9, boost: true, mistake: 0.01, maxMistakes: 1, pitMs: 2500, acc: 1.2, lat: 1.25 },

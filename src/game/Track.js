@@ -1,5 +1,6 @@
 import { TRACK } from '../utils/Constants.js';
 import { inRect, trackDef } from './Tracks.js';
+import { autoScenery } from './Scenery.js';
 import { clamp, mulberry32 } from '../utils/Helpers.js';
 
 const LOCAL_WINDOW = 45; // samples searched around the previous position
@@ -430,10 +431,10 @@ export class Track {
   _buildDecor() {
     const def = this.def;
     const rnd = mulberry32(20261224);
-    this.grandstands = def.grandstands;
-    this.buildings = def.buildings;
-    this.lakes = def.lakes;
-    this.water = def.water;
+    this.grandstands = def.grandstands || [];
+    this.buildings = def.buildings || [];
+    this.lakes = def.lakes || [];
+    this.water = def.water || [];
     // Roofed stretch, as a range of centreline samples
     this.tunnel = null;
     if (def.tunnel) {
@@ -441,6 +442,7 @@ export class Track {
     }
     this._buildBridge(def.bridge);
     this._buildPit(def.pit);
+    if (!def.grandstands) autoScenery(this); // circuits without hand-placed scenery
     this.trees = [];
     const b = this.bounds;
     const tmp = {};

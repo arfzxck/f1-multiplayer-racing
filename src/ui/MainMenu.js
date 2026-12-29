@@ -1,6 +1,6 @@
 import { COLORS, DESIGNS, LAP_OPTIONS, colorById } from '../utils/Constants.js';
 import { AI_LEVELS, aiLevel } from '../game/AIDriver.js';
-import { TRACKS } from '../game/Tracks.js';
+import { trackDef } from '../game/Tracks.js';
 import { buildMapPicker, buildModePicker, buildPicker } from './MapPicker.js';
 import { sanitizeName } from '../utils/Helpers.js';
 import { saveProfile, saveSettings } from '../utils/Storage.js';
@@ -274,7 +274,7 @@ export function initMenu(app) {
     xl.querySelector('output').textContent = s.xLaps + ' laps';
   });
   const summary = () => {
-    const track = TRACKS.find((t) => t.id === s.map) || TRACKS[0];
+    const track = trackDef(s.map);
     $('#solo-mode-note').textContent = s.mode === 'extreme' ? 'Extreme: 10 to 50 laps. Tyres last 4 laps: after that your top speed drops to 90%, then 5% more on every lap until you pit.' : s.mode === 'hard' ? 'Hard: one pit stop is compulsory, with a tyre-change game.' : 'Normal: a straight race, no pit stop.';
     showLaps();
     $('#ai-summary').textContent = (soloVsAi ? 'You against five computer drivers on ' : 'On your own on ') + track.name + '.';

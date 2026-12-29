@@ -7,9 +7,11 @@
 // Suzuka, Sepang, Monaco, the Nürburgring and Qatar are hand-drawn approximations that follow the corner sequence and overall shape of the real places; they are not
 // surveyed copies and carry no official branding.
 
+import { CIRCUITS_2026 } from './Tracks2026.js';
+
 const NAMES = ['EMIRATES', 'VISIT RWANDA', 'TEAMVIEWER', 'ROLEX', 'TAG HEUER', 'RICHARD MILLE'];
 
-export const TRACKS = [
+const HAND_DRAWN = [
   {
     id: 'suzuka',
     name: 'Suzuka',
@@ -239,6 +241,11 @@ export const TRACKS = [
   },
 ];
 
+// In the order of the 2026 season, then the two circuits that are not on it.
+const ORDER = ['australia', 'china', 'suzuka', 'miami', 'canada', 'monaco', 'spain', 'austria', 'britain', 'belgium', 'hungary', 'netherlands', 'italy', 'madrid', 'azerbaijan', 'singapore', 'usa', 'mexico', 'brazil', 'lasvegas', 'qatar', 'abudhabi', 'sepang', 'nurburgring'];
+const ALL = [...HAND_DRAWN, ...CIRCUITS_2026];
+export const TRACKS = ORDER.map((id) => ALL.find((t) => t.id === id));
+
 /** Scenery rectangles may be turned about their centre by `rot` (radians, clockwise on the map). */
 export function rectPoint(r, u, v) {
   const x = r.x + r.w * u;
@@ -266,5 +273,5 @@ export function inRect(x, y, r, pad = 0) {
 }
 
 export const TRACK_IDS = TRACKS.map((t) => t.id);
-export const DEFAULT_TRACK = TRACKS[0].id;
-export const trackDef = (id) => TRACKS.find((t) => t.id === id) || TRACKS[0];
+export const DEFAULT_TRACK = 'suzuka';
+export const trackDef = (id) => TRACKS.find((t) => t.id === id) || TRACKS.find((t) => t.id === DEFAULT_TRACK);

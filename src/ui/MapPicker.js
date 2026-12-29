@@ -26,6 +26,9 @@ export function buildPicker(root, options, current, canPick, onPick) {
   return render;
 }
 
-export const buildMapPicker = (root, current, canPick, onPick) => buildPicker(root, TRACKS, current, canPick, onPick);
+export const buildMapPicker = (root, current, canPick, onPick) => {
+  root.classList.add('map-grid'); // 24 circuits: a grid of buttons, not one row
+  return buildPicker(root, TRACKS, current, canPick, onPick);
+};
 export const buildAiPicker = (root, current, canPick, onPick) => buildPicker(root, AI_LEVELS, current, canPick, onPick);
 export const buildModePicker = (root, current, canPick, onPick) => buildPicker(root, MODES, current, canPick, onPick);
