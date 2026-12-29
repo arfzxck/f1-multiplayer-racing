@@ -101,6 +101,7 @@ export class GameEngine {
       if (race.active) {
         Object.assign(race.input, app.input.read());
         race.sensitivity = app.settings.sensitivity;
+        race.assist = app.settings.assist;
         race.update();
       }
       const me = race.me;

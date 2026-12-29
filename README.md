@@ -21,6 +21,16 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 | Change camera (chase, cockpit) | C | Camera button |
 | Leave the race | Esc | X button |
 
+### Driving assist
+
+Settings → **Driving assist**, saved in the browser. It works in every race, online and VS AI.
+
+- **Steering + braking** (the default): the car follows the racing line and brakes for the corners by itself, so holding the gas is enough to get round. Press A / D (or the arrows) to go where you want, to pass a car or turn into the pit lane: your steering leads and the assist helps. It also slows the car if it starts to slide at full lock.
+- **Braking**: the game brakes for the corners; you steer.
+- **Off**: no help.
+
+The assist uses the same racing line as the computer drivers, worked out for your car and the conditions, so in the rain it brakes earlier and takes the corners slower. On the pit road it hands over to the pit limiter and your steering. The code is `src/game/Assist.js`.
+
 On a phone the game is always shown in landscape. If the phone is held upright the page is turned a quarter turn, so hold it sideways. The phone HUD shows position, lap and time top left, speed and boost top right, steering bottom left and the pedals bottom right.
 
 ## Circuits

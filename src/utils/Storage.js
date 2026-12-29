@@ -1,4 +1,5 @@
 import { DEFAULT_TRACK, TRACK_IDS } from '../game/Tracks.js';
+import { ASSIST_IDS } from '../game/Assist.js';
 import { COLOR_IDS, DESIGN_IDS, LAP_OPTIONS, MODE_IDS, WEATHER_IDS, fixLaps } from './Constants.js';
 import { AI_IDS, DEFAULT_AI } from '../game/AIDriver.js';
 import { clamp } from './Helpers.js';
@@ -30,6 +31,7 @@ export function loadSettings() {
     sfx: s.sfx !== false,
     quality: ['low', 'medium', 'high'].includes(s.quality) ? s.quality : 'high',
     sensitivity: num(s.sensitivity, 1, 0.5, 1.6),
+    assist: ASSIST_IDS.includes(s.assist) ? s.assist : 'full',
     fullscreen: s.fullscreen === true,
     camera: s.camera === 'cockpit' ? 'cockpit' : 'chase',
     map: TRACK_IDS.includes(s.map) ? s.map : DEFAULT_TRACK,

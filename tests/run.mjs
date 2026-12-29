@@ -191,7 +191,18 @@ for (const def of TRACKS) {
     const t = new Track(def.id);
     assert.equal(t.id, def.id);
     assert.ok(t.length > 12000 && t.length < 22000, `length ${t.length}`);
-    for (const c of t.cornerGeometry) assert.ok(c.t <= c.l1 + 0.5 && c.t <= c.l2 + 0.5, 'corner fits its edges');
+    // Two corners share the edge between them: together their curves must fit on it, or the
+    // road doubles back on itself there.
+    const cg = t.cornerGeometry;
+    for (let i = 0; i < cg.length; i++) {
+      const nx = cg[(i + 1) % cg.length];
+      assert.ok(cg[i].t + nx.t <= cg[i].l2 + 0.5, `corners ${i} and ${(i + 1) % cg.length} overlap`);
+    }
+    // And the centreline never turns back on itself between two samples.
+    for (let i = 0; i < t.n; i++) {
+      const j = (i + 1) % t.n;
+      assert.ok(t.tx[i] * t.tx[j] + t.ty[i] * t.ty[j] > 0.5, `the road doubles back at sample ${i}`);
+    }
     for (let i = 0; i < t.n; i += 2) {
       for (let j = i + 2; j < t.n; j += 2) {
         let ds = Math.abs(t.cum[j] - t.cum[i]);
@@ -243,7 +254,8 @@ for (const def of TRACKS) {
         t.nearest(w.x[i], w.y[i], i, tmp);
       }
     }
-    const tight = t.cornerRanges.filter((r) => r.r < t.limit - 5).length;
+    // Tight, and turning far enough (over ~60 degrees) for its inside barrier to fold over.
+    const tight = t.cornerRanges.filter((r) => r.r < t.limit - 5 && ((r.end - r.start) * 10) / r.r > 1).length;
     if (tight) assert.ok(folds > 0, 'the folds of the tight corners were cut out');
   });
   await test(`${def.name}: the test driver completes a clean lap`, () => {
@@ -1143,6 +1155,113 @@ console.log('Weather');
       assert.ok(Math.abs(k.race.me.car.latK - WET.GRIP) < 1e-9);
     }
     for (const k of two) k.race.abort();
+  });
+}
+// ---------------------------------------------------------------------------
+console.log('Driving assist');
+{
+  const { assistInput, ASSIST_IDS } = await import('../src/game/Assist.js');
+  // Throttle held, hands off: the assist alone has to get round.
+  const handsOff = (id, level, weather, laps = 1) => {
+    const t = new Track(id);
+    const race = new RaceManager(t);
+    let now = 6_000_000;
+    race.clock = () => now;
+    race.assist = level;
+    const r = { hits: 0, hard: 0, grass: 0 };
+    race.on('impact', (v) => {
+      r.hits++;
+      if (v > 150) r.hard++;
+    });
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, laps, id, 'normal', null, weather);
+    for (let i = 0; i < 150 * 60 * laps && !race.me.finished; i++) {
+      now += TICK;
+      race.input = { throttle: 1, brake: 0, steer: 0, handbrake: false, boost: false };
+      race.update();
+      if (race.me.car.offTrack) r.grass++;
+    }
+    r.finished = race.me.finished;
+    return r;
+  };
+  await test('assist off, or a car standing still: the controls pass through unchanged', () => {
+    const t = new Track('suzuka');
+    const car = new Car('x');
+    car.place(t.gridSlot(0));
+    car.derive();
+    t.nearest(car.x, car.y, -1, car.near);
+    const inp = { throttle: 1, brake: 0, steer: 0.5 };
+    assert.equal(assistInput(car, t, inp, 'off'), inp);
+    assert.equal(assistInput(car, t, inp, 'full'), inp, 'standing still');
+    assert.deepEqual(ASSIST_IDS, ['full', 'brake', 'off']);
+  });
+  await test('steering + braking assist: throttle only, a clean lap of every circuit, dry and wet', () => {
+    for (const def of TRACKS) {
+      for (const w of ['day', 'rain']) {
+        const r = handsOff(def.id, 'full', w);
+        assert.ok(r.finished, `${def.name} ${w}: finished`);
+        assert.equal(r.hits, 0, `${def.name} ${w}: never touched a barrier`);
+        assert.ok(r.grass < 20, `${def.name} ${w}: stayed on the road (${r.grass})`);
+      }
+    }
+  });
+  await test('with the assist on, the player still steers: a held key moves the car across the road', () => {
+    const t = new Track('italy');
+    const car = new Car('x');
+    car.place(t.gridSlot(0));
+    car.vx = Math.cos(car.angle) * 300;
+    car.vy = Math.sin(car.angle) * 300;
+    car.derive();
+    t.nearest(car.x, car.y, -1, car.near);
+    const left = assistInput(car, t, { throttle: 1, brake: 0, steer: -1 }, 'full').steer;
+    const right = assistInput(car, t, { throttle: 1, brake: 0, steer: 1 }, 'full').steer;
+    assert.ok(left < -0.2 && right > 0.2, `key leads (${left.toFixed(2)} / ${right.toFixed(2)})`);
+  });
+  await test('steering assist on: a keyboard driver still gets into the pit lane, stops and finishes, on every circuit', () => {
+    for (const def of TRACKS) {
+      const t = new Track(def.id);
+      const race = new RaceManager(t);
+      let now = 6_000_000;
+      race.clock = () => now;
+      race.assist = 'full';
+      race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 2, def.id, 'hard', null, 'day');
+      race.on('pit', (st) => {
+        if (st.phase === 'stopped') race.pitDone();
+      });
+      const bot = makePitBot(race, t);
+      let hits = 0;
+      race.on('impact', () => hits++);
+      for (let i = 0; i < 200 * 60 && !race.me.finished; i++) {
+        now += TICK;
+        const b = bot();
+        const ds = t.lineDs(race.me.car.near.s);
+        // Throttle held; near the pit the keys (full left, full right or none) follow the
+        // test driver's steering; everywhere else hands off.
+        const nearPit = ds > -t.pit.before - 400 && ds < t.pit.after + 300;
+        race.input = { throttle: 1, brake: 0, steer: nearPit && Math.abs(b.steer) > 0.15 ? Math.sign(b.steer) : 0, handbrake: false, boost: false };
+        race.update();
+      }
+      assert.ok(race.me.finished, `${def.name}: finished`);
+      assert.equal(race.me.pits, 1, `${def.name}: made the stop`);
+      assert.equal(hits, 0, `${def.name}: never touched a wall`);
+    }
+  });
+  await test('braking assist: brakes for a corner arriving at top speed, leaves the steering alone; off it does not', () => {
+    const t = new Track('suzuka');
+    const r0 = t.cornerRanges.find((c) => c.r < 200);
+    const i = (r0.start - 8 + t.n) % t.n; // just before a slow corner
+    const car = new Car('x');
+    car.x = t.px[i];
+    car.y = t.py[i];
+    car.angle = Math.atan2(t.ty[i], t.tx[i]);
+    car.vx = t.tx[i] * 600;
+    car.vy = t.ty[i] * 600;
+    car.derive();
+    t.nearest(car.x, car.y, -1, car.near);
+    const inp = { throttle: 1, brake: 0, steer: 0.1 };
+    const out = assistInput(car, t, inp, 'brake');
+    assert.ok(out.brake > 0.3 && out.throttle === 0, 'brakes');
+    assert.equal(out.steer, 0.1, 'steering is the player\'s');
+    assert.equal(assistInput(car, t, inp, 'off').brake, 0);
   });
 }
 await test('a hard race is at least two laps', () => {

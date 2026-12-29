@@ -1,5 +1,6 @@
 import { saveSettings } from '../utils/Storage.js';
 import { $ } from './Dom.js';
+import { ASSISTS } from '../game/Assist.js';
 
 export function initSettings(app) {
   const s = app.settings;
@@ -70,6 +71,24 @@ export function initSettings(app) {
     }
   };
   renderCamera();
+
+  // Driving assist: steering and braking help, like the assists in F1 games.
+  const asRoot = $('#set-assist');
+  const renderAssist = () => {
+    asRoot.innerHTML = '';
+    for (const a of ASSISTS) {
+      const b = document.createElement('button');
+      b.textContent = a.name;
+      b.className = s.assist === a.id ? 'sel' : '';
+      b.addEventListener('click', () => {
+        s.assist = a.id;
+        commit();
+        renderAssist();
+      });
+      asRoot.appendChild(b);
+    }
+  };
+  renderAssist();
 
   const fs = $('#set-fullscreen');
   const canFs = !!document.documentElement.requestFullscreen;

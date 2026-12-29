@@ -76,6 +76,7 @@ export class Track {
     };
     const arc = (c) => {
       const len = Math.abs(c.phi) * c.r;
+      if (len < 1) return; // a point on a straight edge, not a corner
       const k = Math.max(2, Math.round(len / STEP));
       const start = px.length;
       for (let j = 0; j < k; j++) {

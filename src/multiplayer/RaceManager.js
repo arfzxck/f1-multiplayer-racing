@@ -2,6 +2,7 @@ import { COLOR_IDS, DESIGN_IDS, EXTREME, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, 
 import { Emitter, clamp, now, randomId, sanitizeName, shuffle, wrapAngle } from '../utils/Helpers.js';
 import { Car } from '../game/Car.js';
 import { stepCar } from '../game/Physics.js';
+import { assistInput } from '../game/Assist.js';
 import { resolveBarrier, resolveCarCar, resolvePair } from '../game/Collision.js';
 import { LapTracker } from '../game/LapManager.js';
 import { TRACK_IDS } from '../game/Tracks.js';
@@ -35,6 +36,7 @@ export class RaceManager extends Emitter {
     this.me = null;
     this.input = { ...NO_INPUT };
     this.sensitivity = 1;
+    this.assist = 'off'; // the player's driving assist: 'off', 'brake' or 'full' (set from the settings)
     // VS AI: cars touch and the computer drivers race in traffic. Off, every car drives
     // through the others as if alone on the track (used to measure clean-air pace).
     this.contact = true;
@@ -320,6 +322,7 @@ export class RaceManager extends Emitter {
     }
     const auto = this._pitControl(me, simT, inp);
     if (auto) inp = auto;
+    else if (!me.finished) inp = assistInput(car, this.track, inp, this.assist);
     let impact = 0;
     if (this.pit.phase === 'stopped') {
       // Standing in the pit box: the car does not move at all.
