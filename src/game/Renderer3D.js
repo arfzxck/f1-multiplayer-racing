@@ -9,7 +9,7 @@ import { clamp, wrapAngle } from '../utils/Helpers.js';
 // becomes (x, height, y) here, so nothing about physics or networking changes.
 
 const SKY = 0x8ec5f2;
-const MAX_POINTS = 280;
+const MAX_POINTS = 600;
 const MAX_SKIDS = 1400;
 
 const canvasTexture = (w, h, draw, repeat = false) => {
@@ -56,6 +56,7 @@ export class Renderer3D {
       g.fillRect(0, 0, 8, 256);
     });
     this.scene.background = skyTex;
+    this.skyDay = skyTex;
     const domeTex = canvasTexture(8, 256, (g) => {
       const gr = g.createLinearGradient(0, 0, 0, 256);
       gr.addColorStop(0, '#2f78d2');
@@ -80,7 +81,8 @@ export class Renderer3D {
     // Sunlight with real shadows. The shadow area is a box that travels with the car.
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene.add(new THREE.HemisphereLight(0xdcecff, 0x4a5a40, 1.0));
+    this.hemi = new THREE.HemisphereLight(0xdcecff, 0x4a5a40, 1.0);
+    this.scene.add(this.hemi);
     const sun = new THREE.DirectionalLight(0xfff1d6, 1.9);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -99,6 +101,7 @@ export class Renderer3D {
     this._aimSun(0, 0, 0);
 
     this._buildEffects();
+    this._buildWeather();
     this.setTrack(track);
     // Swap every car over to the detailed model as soon as its file has loaded.
     this.carModel = false;
@@ -917,7 +920,8 @@ export class Renderer3D {
       e.shadow.visible = this.quality === 'low';
       e.flame.visible = car.boosting;
       if (car.boosting) e.flame.scale.set(0.8 + Math.random() * 0.5, 0.9 + Math.sin(time * 50) * 0.15, 1);
-      e.brake.visible = car.braking;
+      // In the rain every car flashes its red rear light, as in real wet races.
+      e.brake.visible = car.braking || (this.weather === 'rain' && Math.floor(time * 4) % 2 === 0);
       e.tag.visible = !item.isMe;
       // From the cockpit the driver's own helmet would fill the screen.
       const inside = item.isMe && mode === 'cockpit';
@@ -1013,12 +1017,17 @@ export class Renderer3D {
       const p = ps[i];
       const u = p.life / p.max;
       this.pPos[i * 3] = p.x;
-      this.pPos[i * 3 + 1] = p.z + (p.kind === 'smoke' ? 4 + (1 - u) * 10 : p.kind === 'flame' ? 5.5 : 3 + (1 - u) * 4);
+      this.pPos[i * 3 + 1] = p.z + (p.kind === 'smoke' ? 4 + (1 - u) * 10 : p.kind === 'spray' ? 3 + (1 - u) * 9 : p.kind === 'flame' ? 5.5 : 3 + (1 - u) * 4);
       this.pPos[i * 3 + 2] = p.y;
       const c = i * 4;
       if (p.kind === 'smoke') {
         this.pCol[c] = this.pCol[c + 1] = this.pCol[c + 2] = 0.9;
         this.pCol[c + 3] = 0.28 * u;
+      } else if (p.kind === 'spray') {
+        this.pCol[c] = 0.82;
+        this.pCol[c + 1] = 0.85;
+        this.pCol[c + 2] = 0.9;
+        this.pCol[c + 3] = 0.3 * u;
       } else if (p.kind === 'dirt') {
         this.pCol[c] = 0.3;
         this.pCol[c + 1] = 0.42;
@@ -1085,6 +1094,8 @@ export class Renderer3D {
    */
   render(v, o) {
     const dt = o.dt || 0.016;
+    const w = o.weather || 'day';
+    if (w !== this.weather || (w === 'night' && this.lightsVersion !== this.track.version)) this._weather(w);
     this._syncCars(v.cars, dt, v.time, o.mode);
     this._syncEffects(v.effects);
 
@@ -1106,6 +1117,7 @@ export class Renderer3D {
       cam.fov = 58;
       cam.updateProjectionMatrix();
       this._aimSun(p.x + this.flyDir.x * 150, fh, p.y + this.flyDir.y * 150);
+      this._rainFall(dt);
       this.gl.render(this.scene, cam);
       return;
     }
@@ -1164,6 +1176,164 @@ export class Renderer3D {
       }
       cam.updateProjectionMatrix();
     }
+    this._rainFall(dt);
     this.gl.render(this.scene, this.camera);
+  }
+
+  // --- weather ---------------------------------------------------------------
+
+  /** Night sky, rain sky, falling rain and the grey veil over a wet day. Built once. */
+  _buildWeather() {
+    this.weather = 'day';
+    this.skyNight = canvasTexture(512, 256, (g) => {
+      const gr = g.createLinearGradient(0, 0, 0, 256);
+      gr.addColorStop(0, '#02040b');
+      gr.addColorStop(0.6, '#0a1226');
+      gr.addColorStop(1, '#1d2a44');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 512, 256);
+      // Stars, thinning out towards the horizon glow.
+      let seed = 7;
+      const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      for (let i = 0; i < 260; i++) {
+        const y = r() * 170;
+        g.fillStyle = `rgba(255,255,255,${0.25 + r() * 0.65 * (1 - y / 200)})`;
+        g.fillRect(r() * 512, y, r() < 0.15 ? 2 : 1, r() < 0.15 ? 2 : 1);
+      }
+    });
+    this.skyRain = canvasTexture(8, 256, (g) => {
+      const gr = g.createLinearGradient(0, 0, 0, 256);
+      gr.addColorStop(0, '#5b626b');
+      gr.addColorStop(0.6, '#8a9199');
+      gr.addColorStop(1, '#a9afb5');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 8, 256);
+    });
+    // Rain: short streaks in a box that travels with the camera.
+    const N = 1800;
+    this.rainBox = { w: 520, h: 260, n: N };
+    const pos = new Float32Array(N * 6);
+    this.rainDrops = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      this.rainDrops[i * 3] = (Math.random() - 0.5) * this.rainBox.w;
+      this.rainDrops[i * 3 + 1] = Math.random() * this.rainBox.h;
+      this.rainDrops[i * 3 + 2] = (Math.random() - 0.5) * this.rainBox.w;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.rain = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xc9d3dd, transparent: true, opacity: 0.45, depthWrite: false, fog: false }));
+    this.rain.frustumCulled = false;
+    this.rain.visible = false;
+    this.scene.add(this.rain);
+    // A grey veil in front of the camera: dims and greys the unlit road and grass on a wet day.
+    this.veil = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: 0x59626c, transparent: true, opacity: 0.2, depthTest: false, depthWrite: false, fog: false }));
+    this.veil.position.z = -1;
+    this.veil.renderOrder = 10;
+    this.veil.visible = false;
+    this.camera.add(this.veil);
+    this.scene.add(this.camera);
+    this.nightLights = null;
+  }
+
+  /** Switch the scene to day, night or rain. */
+  _weather(w) {
+    this.weather = w;
+    const night = w === 'night';
+    const rain = w === 'rain';
+    this.scene.background = night ? this.skyNight : rain ? this.skyRain : this.skyDay;
+    // Night: the floodlit road stays bright while everything beyond fades into the dark.
+    this.scene.fog.color.set(night ? 0x060a14 : rain ? 0x8d949c : 0xb5d8f4);
+    this.scene.fog.near = night ? 700 : rain ? 420 : 1400;
+    this.scene.fog.far = night ? 3800 : rain ? 2600 : 5600;
+    this.hemi.intensity = night ? 0.55 : rain ? 0.75 : 1.0;
+    this.hemi.color.set(night ? 0xb8c6e8 : 0xdcecff);
+    this.sun.intensity = night ? 1.1 : rain ? 0.55 : 1.9;
+    this.sun.color.set(night ? 0xe8efff : 0xfff1d6); // floodlights are white, the sun warm
+    this.scene.environmentIntensity = night ? 0.35 : rain ? 0.45 : 0.75;
+    this.shadowSheet.material.opacity = night ? 0.3 : rain ? 0.12 : 0.38;
+    this.rain.visible = rain;
+    this.veil.visible = rain;
+    if (night && this.lightsVersion !== this.track.version) this._buildFloodlights();
+    if (this.nightLights) this.nightLights.visible = night;
+  }
+
+  /** Floodlight towers along the lap, alternating sides, with glowing lamp heads. */
+  _buildFloodlights() {
+    if (this.nightLights) {
+      this.scene.remove(this.nightLights);
+      this.nightLights.traverse((o) => {
+        o.geometry?.dispose();
+        o.material?.dispose();
+      });
+    }
+    const t = this.track;
+    this.lightsVersion = t.version;
+    const spots = [];
+    const tmp = {};
+    let side = 1;
+    for (let s = 0; s < t.length; s += 230) {
+      const p = t.pointAt(s);
+      side = -side;
+      const wall = Math.max(t.limit, t.limitIdx(p.idx, side));
+      const off = side * (wall + 26);
+      const x = p.x - p.ty * off;
+      const y = p.y + p.tx * off;
+      // Not on another part of the lap, or inside a grandstand or building.
+      t.nearest(x, y, -1, tmp);
+      if (tmp.dist < Math.max(t.limit, t.limitIdx(tmp.idx, tmp.lat >= 0 ? 1 : -1)) + 12) continue;
+      if ([...t.grandstands, ...t.buildings].some((r) => inRect(x, y, r, 20))) continue;
+      spots.push({ x, y, z: t.hgt[p.idx] || 0, face: Math.atan2(-(p.tx * off), p.ty * off) });
+    }
+    const g = new THREE.Group();
+    const poleGeo = new THREE.CylinderGeometry(1.6, 2.4, 96, 6);
+    poleGeo.translate(0, 48, 0);
+    const headGeo = new THREE.BoxGeometry(16, 6, 3);
+    const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshLambertMaterial({ color: 0x3a3f48 }), spots.length);
+    // Brighter than white, so the lamps stay bright however dark the scene is.
+    const heads = new THREE.InstancedMesh(headGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.6, 2.3), fog: false }), spots.length);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    spots.forEach((sp, i) => {
+      m.makeTranslation(sp.x, sp.z, sp.y);
+      poles.setMatrixAt(i, m);
+      q.setFromAxisAngle(up, sp.face);
+      m.compose(new THREE.Vector3(sp.x, sp.z + 96, sp.y), q, new THREE.Vector3(1, 1, 1));
+      heads.setMatrixAt(i, m);
+    });
+    g.add(poles, heads);
+    this.nightLights = g;
+    this.scene.add(g);
+  }
+
+  /** Move the rain streaks with the camera; they fall and are blown back by the car's speed. */
+  _rainFall(dt) {
+    if (!this.rain.visible) return;
+    const cam = this.camera.position;
+    const B = this.rainBox;
+    const d = this.rainDrops;
+    const pos = this.rain.geometry.attributes.position.array;
+    const fall = 900 * dt;
+    for (let i = 0; i < B.n; i++) {
+      let y = d[i * 3 + 1] - fall;
+      if (y < 0) y += B.h;
+      d[i * 3 + 1] = y;
+      // Keep each drop inside the box around the camera as it moves.
+      let x = d[i * 3] - cam.x;
+      let z = d[i * 3 + 2] - cam.z;
+      x = ((((x + B.w / 2) % B.w) + B.w) % B.w) - B.w / 2;
+      z = ((((z + B.w / 2) % B.w) + B.w) % B.w) - B.w / 2;
+      d[i * 3] = cam.x + x;
+      d[i * 3 + 2] = cam.z + z;
+      const k = i * 6;
+      const wy = cam.y - B.h * 0.35 + y;
+      pos[k] = d[i * 3];
+      pos[k + 1] = wy;
+      pos[k + 2] = d[i * 3 + 2];
+      pos[k + 3] = d[i * 3] + 0.6;
+      pos[k + 4] = wy + 9;
+      pos[k + 5] = d[i * 3 + 2];
+    }
+    this.rain.geometry.attributes.position.needsUpdate = true;
   }
 }

@@ -76,6 +76,11 @@ export class Effects {
       fx.rr = null;
     }
 
+    // On a wet track the tyres throw up a cloud of spray at speed.
+    if (this.wet && car.speed > 150 && Math.random() < dt * 60 * Math.min(1, car.speed / 600)) {
+      const side = Math.random() < 0.5 ? 1 : -1;
+      this.spawn('spray', rx + s * 9 * side, ry - c * 9 * side, car.vx * 0.55 + (Math.random() - 0.5) * 40, car.vy * 0.55 + (Math.random() - 0.5) * 40, 6 + Math.random() * 5, 0.55 + Math.random() * 0.3);
+    }
     if (car.offTrack && car.speed > 60 && Math.random() < dt * 30) {
       this.spawn('dirt', rx + (Math.random() - 0.5) * 14, ry + (Math.random() - 0.5) * 14, -car.vx * 0.2 + (Math.random() - 0.5) * 60, -car.vy * 0.2 + (Math.random() - 0.5) * 60, 3 + Math.random() * 3, 0.45);
     }
@@ -115,6 +120,7 @@ export class Effects {
       p.vx *= drag;
       p.vy *= drag;
       if (p.kind === 'smoke') p.size += 22 * dt;
+      else if (p.kind === 'spray') p.size += 40 * dt;
     }
   }
 }

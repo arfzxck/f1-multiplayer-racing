@@ -222,7 +222,7 @@ app.connectRoom = async (kind, code) => {
     playerId = id;
     storePlayerId(id);
   });
-  if (kind === 'create') await room.create({ ...app.profile, map: app.settings.map, mode: app.settings.mode, laps: app.settings.mode === 'extreme' ? app.settings.xLaps : undefined });
+  if (kind === 'create') await room.create({ ...app.profile, map: app.settings.map, mode: app.settings.mode, weather: app.settings.weather, laps: app.settings.mode === 'extreme' ? app.settings.xLaps : undefined });
   else await room.join(code, app.profile);
 
   app.room = room;
@@ -237,6 +237,7 @@ app.connectRoom = async (kind, code) => {
   room.on('players', refresh);
   room.on('laps', refresh);
   room.on('mode', refresh);
+  room.on('weather', refresh);
   room.on('map', () => {
     app.syncTrack();
     refresh();
@@ -293,7 +294,7 @@ app.hostStart = () => {
   if (waiting.length) return toast(`Not everyone is ready yet. Waiting for: ${waiting.map((p) => p.name).join(', ')}.`);
   const grid = gridCandidates(room.players, room.id);
   if (grid.length < MIN_PLAYERS) return toast('At least 2 drivers are needed.');
-  app.race.hostStart(grid, room.laps, room.map, room.mode);
+  app.race.hostStart(grid, room.laps, room.map, room.mode, room.weather);
 };
 
 app.rematch = () => {
@@ -327,7 +328,7 @@ app.startPractice = (vsAi = app.soloVsAi) => {
   app.soloVsAi = !!vsAi;
   const name = app.profile.name.trim() || 'You';
   const laps = app.settings.mode === 'extreme' ? app.settings.xLaps : vsAi ? app.settings.aiLaps : 3;
-  app.race.startSolo({ ...app.profile, name }, laps, app.settings.map, app.settings.mode, vsAi ? app.settings.ai : null);
+  app.race.startSolo({ ...app.profile, name }, laps, app.settings.map, app.settings.mode, vsAi ? app.settings.ai : null, app.settings.weather);
 };
 
 // ---------------------------------------------------------------------------

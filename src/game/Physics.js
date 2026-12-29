@@ -49,7 +49,7 @@ export function stepCar(car, inp, track, dt, sensitivity = 1) {
   if (throttle > 0) vf += engine * throttle * clamp(1 - vf / vtop, 0, 1.2) * dt;
   if (vf > vtop) vf -= (vf - vtop) * 1.5 * dt;
   if (brake > 0) {
-    if (vf > 15) vf = Math.max(0, vf - P.BRAKE * brake * dt);
+    if (vf > 15) vf = Math.max(0, vf - P.BRAKE * brake * (car.brakeK || 1) * dt);
     else vf -= P.REVERSE_ACCEL * brake * Math.max(0, 1 + vf / P.REVERSE_VMAX) * dt;
   }
   if (throttle === 0 && brake === 0) {

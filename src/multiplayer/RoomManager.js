@@ -2,7 +2,7 @@ import { DEFAULT_LAPS, MAX_PLAYERS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, COLOR_
 import { Emitter, now, randomId, sanitizeName } from '../utils/Helpers.js';
 import { comparePlayers, freeColor, isValidCode, normalizeCode, sortPlayers } from './PlayerManager.js';
 import { DEFAULT_TRACK, TRACK_IDS } from '../game/Tracks.js';
-import { MODE_IDS, fixLaps } from '../utils/Constants.js';
+import { MODE_IDS, WEATHER_IDS, fixLaps } from '../utils/Constants.js';
 
 export class RoomError extends Error {
   constructor(code, message) {
@@ -40,6 +40,7 @@ export class RoomManager extends Emitter {
     this.laps = DEFAULT_LAPS;
     this.map = DEFAULT_TRACK;
     this.mode = MODE_IDS[0];
+    this.weather = WEATHER_IDS[0];
     this.offset = 0; // host clock minus my clock, in ms
     this.rtt = null;
     this._handlers = new Map();
@@ -126,6 +127,8 @@ export class RoomManager extends Emitter {
     else if (!list.length && TRACK_IDS.includes(profile.map)) this.map = profile.map;
     if (list.length && MODE_IDS.includes(list[0].mode)) this.mode = list[0].mode;
     else if (!list.length && MODE_IDS.includes(profile.mode)) this.mode = profile.mode;
+    if (list.length && WEATHER_IDS.includes(list[0].weather)) this.weather = list[0].weather;
+    else if (!list.length && WEATHER_IDS.includes(profile.weather)) this.weather = profile.weather;
     if (!list.length) this.laps = fixLaps(Number.isInteger(profile.laps) ? profile.laps : this.laps, this.mode);
     this.me = {
       id: this.id,
@@ -139,6 +142,7 @@ export class RoomManager extends Emitter {
       laps: this.laps,
       map: this.map,
       mode: this.mode,
+      weather: this.weather,
     };
     this.code = code;
     this.active = true;
@@ -211,6 +215,7 @@ export class RoomManager extends Emitter {
         this.me.laps = this.laps;
         this.me.map = this.map;
         this.me.mode = this.mode;
+        this.me.weather = this.weather;
         if (prev !== null) this._publish();
       }
       this.emit('host', hostId, prev);
@@ -230,6 +235,11 @@ export class RoomManager extends Emitter {
       this.mode = host.mode;
       this.me.mode = host.mode;
       this.emit('mode', this.mode);
+    }
+    if (!this.isHost && WEATHER_IDS.includes(host.weather) && host.weather !== this.weather) {
+      this.weather = host.weather;
+      this.me.weather = host.weather;
+      this.emit('weather', this.weather);
     }
 
     // Colours must be unique. If two players hold the same one, the later joiner moves.
@@ -306,6 +316,14 @@ export class RoomManager extends Emitter {
     this.emit('mode', mode);
     const laps = fixLaps(this.laps, mode);
     if (laps !== this.laps) this.setLaps(laps);
+  }
+
+  /** Host only: day, night or rain. */
+  setWeather(weather) {
+    if (!this.isHost || !WEATHER_IDS.includes(weather)) return;
+    this.weather = weather;
+    this._update({ weather });
+    this.emit('weather', weather);
   }
 
   // --- messages -----------------------------------------------------------

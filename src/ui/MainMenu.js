@@ -1,7 +1,7 @@
 import { COLORS, DESIGNS, LAP_OPTIONS, colorById } from '../utils/Constants.js';
 import { AI_LEVELS, aiLevel } from '../game/AIDriver.js';
 import { trackDef } from '../game/Tracks.js';
-import { buildMapPicker, buildModePicker, buildPicker } from './MapPicker.js';
+import { buildMapPicker, buildModePicker, buildPicker, buildWeatherPicker } from './MapPicker.js';
 import { sanitizeName } from '../utils/Helpers.js';
 import { saveProfile, saveSettings } from '../utils/Storage.js';
 import { drawCarShape, paintCarPreview } from '../game/CarSprites.js';
@@ -288,6 +288,8 @@ export function initMenu(app) {
   // Creating a room: the circuit and mode it starts with.
   const renderCreateMap = buildMapPicker($('#create-map'), () => s.map, () => true, pickMap);
   const renderCreateMode = buildModePicker($('#create-mode'), () => s.mode, () => true, (id) => pick('mode')(id));
+  const renderWeather = buildWeatherPicker($('#solo-weather'), () => s.weather, () => true, pick('weather'));
+  const renderCreateWeather = buildWeatherPicker($('#create-weather'), () => s.weather, () => true, pick('weather'));
   const renderMode = buildModePicker($('#solo-mode'), () => s.mode, () => true, (id) => {
     pick('mode')(id);
     summary();
@@ -312,6 +314,7 @@ export function initMenu(app) {
     renderAiDesigns();
     renderMap();
     renderMode();
+    renderWeather();
     renderAiLevel();
     renderAiLaps();
     lockLaps();
@@ -330,6 +333,7 @@ export function initMenu(app) {
     renderDesigns();
     renderCreateMap();
     renderCreateMode();
+    renderCreateWeather();
     if (!nick.value && !app.touch) nick.focus(); // on a phone the keyboard waits for a tap
   }
 

@@ -1,4 +1,4 @@
-import { buildMapPicker, buildModePicker } from './MapPicker.js';
+import { buildMapPicker, buildModePicker, buildWeatherPicker } from './MapPicker.js';
 import { COLOR_IDS, LAP_OPTIONS, MAX_PLAYERS, MIN_PLAYERS, colorById, fixLaps } from '../utils/Constants.js';
 import { escapeHtml } from '../utils/Helpers.js';
 import { paintCarPreview } from '../game/CarSprites.js';
@@ -47,6 +47,13 @@ export function initLobby(app) {
     (id) => room()?.setMode(id),
   );
 
+  const renderWeather = buildWeatherPicker(
+    $('#weather-picker'),
+    () => room()?.weather,
+    () => !!room()?.isHost,
+    (id) => room()?.setWeather(id),
+  );
+
   const lapsRoot = $('#laps-picker');
   // Extreme mode: any number of laps from 10 to 50, on a slider.
   const slider = $('#laps-slider');
@@ -79,8 +86,10 @@ export function initLobby(app) {
     $('#laps-note').textContent = r.isHost ? '' : '(set by host)';
     $('#map-note').textContent = r.isHost ? '' : '(set by host)';
     $('#mode-note').textContent = r.mode === 'hard' ? '(one pit stop each)' : r.mode === 'extreme' ? '(tyres last 4 laps)' : r.isHost ? '' : '(set by host)';
+    $('#weather-note').textContent = r.isHost ? '' : '(set by host)';
     renderMap();
     renderMode();
+    renderWeather();
   };
 
   $('#btn-ready').addEventListener('click', () => {

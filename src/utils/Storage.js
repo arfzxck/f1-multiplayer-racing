@@ -1,5 +1,5 @@
 import { DEFAULT_TRACK, TRACK_IDS } from '../game/Tracks.js';
-import { COLOR_IDS, DESIGN_IDS, LAP_OPTIONS, MODE_IDS, fixLaps } from './Constants.js';
+import { COLOR_IDS, DESIGN_IDS, LAP_OPTIONS, MODE_IDS, WEATHER_IDS, fixLaps } from './Constants.js';
 import { AI_IDS, DEFAULT_AI } from '../game/AIDriver.js';
 import { clamp } from './Helpers.js';
 
@@ -34,6 +34,7 @@ export function loadSettings() {
     camera: s.camera === 'cockpit' ? 'cockpit' : 'chase',
     map: TRACK_IDS.includes(s.map) ? s.map : DEFAULT_TRACK,
     mode: MODE_IDS.includes(s.mode) ? s.mode : 'normal',
+    weather: WEATHER_IDS.includes(s.weather) ? s.weather : 'day',
     ai: AI_IDS.includes(s.ai) ? s.ai : DEFAULT_AI,
     aiLaps: LAP_OPTIONS.includes(s.aiLaps) ? s.aiLaps : 3,
     xLaps: fixLaps(s.xLaps, 'extreme'), // laps of an extreme race

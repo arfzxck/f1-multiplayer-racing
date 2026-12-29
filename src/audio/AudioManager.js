@@ -174,6 +174,9 @@ export class AudioManager {
     };
     // Wind: a hiss that opens up with speed
     this.wind = loop('bandpass', 700, 0.6);
+    // Rain: a soft, steady hiss on the bodywork, and the tyres swishing through water at speed
+    this.rain = loop('highpass', 2400, 0.4);
+    this.swish = loop('bandpass', 1100, 0.8);
     // Grass and gravel: a dull, bumpy roar
     this.grass = loop('lowpass', 260, 0.9);
     // Kerbs: a low rumble chopped by the passing stripes
@@ -220,10 +223,12 @@ export class AudioManager {
    * others: the nearest other cars, each { d: distance, pan: -1 left .. 1 right,
    * approach: closing speed (world units per second, negative when moving apart), speedN }.
    */
-  updateSurroundings(speedN, kerb, grass, others) {
+  updateSurroundings(speedN, kerb, grass, others, wet = false) {
     if (!this.ctx || !this.engineOn) return;
     const t = this.ctx.currentTime;
     const v = clamp(speedN, 0, 1.3);
+    this.rain.g.gain.setTargetAtTime(wet ? 0.05 : 0, t, 0.3);
+    this.swish.g.gain.setTargetAtTime(wet ? 0.09 * Math.min(1, v * 1.6) : 0, t, 0.1);
     this.wind.g.gain.setTargetAtTime(0.11 * v * v, t, 0.1);
     this.wind.f.frequency.setTargetAtTime(500 + v * 1300, t, 0.1);
     this.grass.g.gain.setTargetAtTime(grass ? 0.25 * Math.min(1, v * 2.5) : 0, t, 0.05);
@@ -266,7 +271,7 @@ export class AudioManager {
       this.engGain.gain.setTargetAtTime(0, t, 0.08);
       this.skidGain.gain.setTargetAtTime(0, t, 0.05);
       this.turboGain.gain.setTargetAtTime(0, t, 0.05);
-      for (const n of [this.wind.g, this.grass.g, this.kerb.g, this.kerbDepth]) n.gain.setTargetAtTime(0, t, 0.05);
+      for (const n of [this.wind.g, this.grass.g, this.kerb.g, this.kerbDepth, this.rain.g, this.swish.g]) n.gain.setTargetAtTime(0, t, 0.05);
       for (const v of this.others) v.g.gain.setTargetAtTime(0, t, 0.08);
     }
   }

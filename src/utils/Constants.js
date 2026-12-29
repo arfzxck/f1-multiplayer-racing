@@ -39,6 +39,18 @@ export const MODES = [
 ];
 export const MODE_IDS = MODES.map((m) => m.id);
 
+// Conditions for a race: chosen with the mode. Rain changes the grip for everyone; night only the look.
+export const WEATHER = [
+  { id: 'day', name: 'Day', blurb: 'Dry track in daylight' },
+  { id: 'night', name: 'Night', blurb: 'Dry track under floodlights' },
+  { id: 'rain', name: 'Rain', blurb: 'Wet track: less grip, longer braking, spray from the cars' },
+];
+export const WEATHER_IDS = WEATHER.map((w) => w.id);
+export const WET = {
+  GRIP: 0.78, // share of the cornering grip left on a wet track
+  BRAKE: 0.8, // share of the braking power
+};
+
 // Extreme mode: a long race on tyres that wear out.
 export const EXTREME = {
   TYRE_LAPS: 4, // laps a set of tyres lasts

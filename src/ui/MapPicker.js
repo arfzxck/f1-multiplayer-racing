@@ -1,5 +1,5 @@
 import { TRACKS } from '../game/Tracks.js';
-import { MODES } from '../utils/Constants.js';
+import { MODES, WEATHER } from '../utils/Constants.js';
 import { AI_LEVELS } from '../game/AIDriver.js';
 
 /**
@@ -32,3 +32,4 @@ export const buildMapPicker = (root, current, canPick, onPick) => {
 };
 export const buildAiPicker = (root, current, canPick, onPick) => buildPicker(root, AI_LEVELS, current, canPick, onPick);
 export const buildModePicker = (root, current, canPick, onPick) => buildPicker(root, MODES, current, canPick, onPick);
+export const buildWeatherPicker = (root, current, canPick, onPick) => buildPicker(root, WEATHER, current, canPick, onPick);

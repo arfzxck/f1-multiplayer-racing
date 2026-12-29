@@ -80,6 +80,10 @@
                 <div id="solo-mode" class="segmented"></div>
                 <small id="solo-mode-note" class="hint"></small>
               </div>
+              <div class="field">
+                <span>Conditions</span>
+                <div id="solo-weather" class="segmented"></div>
+              </div>
               <div class="field" id="ai-level-field">
                 <span>Difficulty</span>
                 <div id="ai-level" class="segmented"></div>
@@ -134,7 +138,11 @@
                 <div class="field">
                   <span>Mode</span>
                   <div id="create-mode" class="segmented"></div>
-                  <small class="hint">You can still change both in the lobby.</small>
+                </div>
+                <div class="field">
+                  <span>Conditions</span>
+                  <div id="create-weather" class="segmented"></div>
+                  <small class="hint">You can still change all of these in the lobby.</small>
                 </div>
                 <button id="btn-create" class="btn btn-primary btn-xl"><span>Create Room</span><i>&#9654;</i></button>
               </div>
@@ -185,6 +193,10 @@
                 <div id="mode-picker" class="segmented"></div>
               </div>
               <div class="field">
+                <span>Conditions <em id="weather-note"></em></span>
+                <div id="weather-picker" class="segmented"></div>
+              </div>
+              <div class="field">
                 <span>Laps <em id="laps-note"></em></span>
                 <div id="laps-picker" class="segmented"></div>
                 <label id="laps-slider" class="lap-slider hidden"><input type="range" min="10" max="50" step="1" /><output></output></label>
@@ -229,7 +241,7 @@
             <div class="tips">
               <h3>Race rules</h3>
               <p>Up to 6 drivers, all 22 circuits of the 2026 season plus Sepang and the Nürburgring, 3 laps by default. The host picks the circuit and the mode when creating the room, and can change them in the lobby. The race can only be started once every driver in the lobby is ready.</p>
-              <p><b>VS AI:</b> a race on your own against five computer drivers. Press VS AI on the main menu, then choose the mode (Normal, Hard or Extreme), the difficulty (Easy, Medium, Hard, Expert or F1 Driver), the circuit, your car and the number of laps. Practice Laps asks for the circuit, the mode and your car in the same way. They follow the same rules and make the same pit stops as you. Cars bump into each other in VS AI, like in an online race; the computer drivers pass on the straights and leave you room alongside. In VS AI and Practice Laps you can pause with the pause button, P or Esc: everything stops, and a 3-2-1 count leads back into the race. The better they are, the closer to the limit they drive and the fewer mistakes they make; an F1 Driver makes no mistakes and has a stronger car than yours (more engine power and cornering grip, same top speed).</p>
+              <p><b>VS AI:</b> a race on your own against five computer drivers. Press VS AI on the main menu, then choose the mode (Normal, Hard or Extreme), the difficulty (Easy, Medium, Hard, Expert or F1 Driver), the circuit, your car and the number of laps. Practice Laps asks for the circuit, the mode and your car in the same way. They follow the same rules and make the same pit stops as you. Cars bump into each other in VS AI, like in an online race; the computer drivers pass on the straights and leave you room alongside. <b>Conditions:</b> Day, Night (floodlights) or Rain (less grip, longer braking, spray). In VS AI and Practice Laps you can pause with the pause button, P or Esc: everything stops, and a 3-2-1 count leads back into the race. The better they are, the closer to the limit they drive and the fewer mistakes they make; an F1 Driver makes no mistakes and has a stronger car than yours (more engine power and cornering grip, same top speed).</p>
               <p><b>Extreme mode:</b> a long race, 10 to 50 laps (drag the slider), on tyres that wear out. A set of tyres lasts 4 laps. Drive into the pit lane and stop in the yellow box for new ones, as often as you need; every visit to the pit lane is a stop. Stay out longer and the tyres are worn out: your top speed is 90% on the fifth lap of a set, 85% on the sixth, and 5% less on every lap after that until you pit. The note at the top of the screen shows which lap your tyres are on.</p>
               <p><b>Hard mode:</b> every driver must make one pit stop before the end of the race, on any lap. Steer into the pit lane on the right before the start line: the car holds the pit speed limit and stops in the yellow box by itself, you do the steering. Hit four tyres as fast as you can, then drive back out. Only one stop is served. If you cross the line after the final lap without having stopped, your finish does not count until you have pitted and crossed the line again. Cars pass through each other in the pit lane. Hard races are at least 2 laps. Once the winner finishes, everyone else has 30 seconds to complete the race.</p>
               <h3>Driving tips</h3>

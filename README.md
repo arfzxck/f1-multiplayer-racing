@@ -58,6 +58,18 @@ Pick the circuit on the setup screen that opens when you press VS AI or Practice
 
 All of them are hand-drawn approximations that follow the corner sequence, direction and overall shape of the real places, scaled to laps of about 13 to 18 thousand units. They are not surveyed copies and use no official branding. Circuits are defined in `src/game/Tracks.js` and `src/game/Tracks2026.js` as a list of corner points; the 2026 additions get their grandstands, pit building and other buildings placed automatically (`src/game/Scenery.js`), so adding another is a matter of adding one entry (`npm test` checks that a new layout closes, only crosses itself at a bridge, has a usable pit lane and can be lapped).
 
+## Conditions
+
+Every race is run in one of three conditions, chosen with the mode (by the host in a room):
+
+| Conditions | What changes |
+| --- | --- |
+| Day | Dry track in sunshine |
+| Night | Dry track under floodlights: a dark, starry sky, floodlight towers around the lap, and the surroundings fading into the dark |
+| Rain | Wet track: about 22% less cornering grip and 20% less braking for every car (`WET` in `src/utils/Constants.js`), a grey sky, falling rain, spray behind the cars, flashing red rear lights and the hiss of rain. The computer drivers brake earlier and corner slower to match |
+
+In a room the conditions travel with the start message, so every player's game uses the same grip.
+
 ## Game modes
 
 | Mode | Rule |

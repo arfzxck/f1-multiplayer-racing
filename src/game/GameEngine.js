@@ -143,8 +143,11 @@ export class GameEngine {
 
     this.effects.update(dt);
     view.time = this.time;
-    if (fly) renderer.render(view, { mode: 'fly', dt, fly });
-    else renderer.render(view, { mode: app.settings.camera, dt, focus: race.me.car });
+    // The menu background is always a sunny day; a race shows its own conditions.
+    const weather = fly ? 'day' : race.weather;
+    this.effects.wet = weather === 'rain';
+    if (fly) renderer.render(view, { mode: 'fly', dt, fly, weather });
+    else renderer.render(view, { mode: app.settings.camera, dt, focus: race.me.car, weather });
     if (this.onFrame) this.onFrame(dt);
   }
 
@@ -172,6 +175,6 @@ export class GameEngine {
       others.push({ d, pan: (dx * right.x + dy * right.y) / Math.max(60, d), approach, speedN: o.speed / PHYS.VTOP });
     }
     others.sort((a, b) => a.d - b.d);
-    this.app.audio.updateSurroundings(speedN, kerb, car.offTrack, others.slice(0, 2));
+    this.app.audio.updateSurroundings(speedN, kerb, car.offTrack, others.slice(0, 2), race.weather === 'rain');
   }
 }

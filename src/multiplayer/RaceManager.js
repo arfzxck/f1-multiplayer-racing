@@ -1,4 +1,4 @@
-import { COLOR_IDS, DESIGN_IDS, EXTREME, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, RACE, fixLaps, tyreSpeed } from '../utils/Constants.js';
+import { COLOR_IDS, DESIGN_IDS, EXTREME, MAX_PLAYERS, MODE_IDS, NET, PHYS, PIT, RACE, WEATHER_IDS, WET, fixLaps, tyreSpeed } from '../utils/Constants.js';
 import { Emitter, clamp, now, randomId, sanitizeName, shuffle, wrapAngle } from '../utils/Helpers.js';
 import { Car } from '../game/Car.js';
 import { stepCar } from '../game/Physics.js';
@@ -42,6 +42,7 @@ export class RaceManager extends Emitter {
     this.raceId = null;
     this.laps = 0;
     this.mode = 'normal';
+    this.weather = 'day';
     // My pit stop: none -> in (autopilot drives to the box) -> stopped -> out -> none
     this.pit = { phase: 'none', request: false, stopT: 0, release: false };
     this._offs = [];
@@ -80,10 +81,10 @@ export class RaceManager extends Emitter {
   // --- starting -----------------------------------------------------------
 
   /** Host only: announce a race for these players. */
-  hostStart(players, laps, map = this.track.id, mode = 'normal') {
+  hostStart(players, laps, map = this.track.id, mode = 'normal', weather = 'day') {
     if (!this.room || !this.room.isHost || this.active) return false;
     const grid = shuffle(players.slice(0, MAX_PLAYERS)).map((p) => ({ id: p.id, name: p.name, color: p.color, design: p.design }));
-    const msg = { r: randomId(5), laps, map, mode, at: Math.round(this.clock() + RACE.COUNTDOWN_MS), grid };
+    const msg = { r: randomId(5), laps, map, mode, weather, at: Math.round(this.clock() + RACE.COUNTDOWN_MS), grid };
     this.room.send('start', msg);
     this._begin(msg, msg.at, this.room.id);
     return true;
@@ -93,7 +94,7 @@ export class RaceManager extends Emitter {
    * No network: practice alone, or with `aiLevel` a race against five computer drivers
    * of that level, simulated on this machine.
    */
-  startSolo(profile, laps, map = this.track.id, mode = 'normal', aiLevel = null) {
+  startSolo(profile, laps, map = this.track.id, mode = 'normal', aiLevel = null, weather = 'day') {
     const id = 'solo';
     let grid = [{ id, name: profile.name, color: profile.color, design: profile.design }];
     if (AI_IDS.includes(aiLevel)) {
@@ -104,7 +105,7 @@ export class RaceManager extends Emitter {
       }
       grid = shuffle(grid);
     }
-    this._begin({ r: randomId(5), laps, map, mode, grid }, this.clock() + 4200, id);
+    this._begin({ r: randomId(5), laps, map, mode, weather, grid }, this.clock() + 4200, id);
   }
 
   _onStart(d, from) {
@@ -130,6 +131,9 @@ export class RaceManager extends Emitter {
     this.mode = MODE_IDS.includes(msg.mode) && this.track.pit ? msg.mode : 'normal';
     // A hard race needs at least two laps (there is a stop to make), an extreme race 10 to 50.
     this.laps = fixLaps(msg.laps, this.mode);
+    // Everyone races in the conditions the host announced: in the rain every car has less grip.
+    this.weather = WEATHER_IDS.includes(msg.weather) ? msg.weather : 'day';
+    const wet = this.weather === 'rain';
     this.pit = { phase: 'none', request: false, stopT: 0, release: false };
     this.localStart = localStart;
     this.phase = 'countdown';
@@ -145,12 +149,14 @@ export class RaceManager extends Emitter {
       car.place(slot);
       car.tyreK = 1;
       car.accK = 1;
-      car.latK = 1;
+      car.latK = wet ? WET.GRIP : 1;
+      car.brakeK = wet ? WET.BRAKE : 1;
       const isMe = g.id === myId;
       // Computer drivers only exist in a solo race; a grid from the network cannot add any.
-      const ai = !isMe && myId === 'solo' && AI_IDS.includes(g.ai) ? makeAI(g.ai, Math.random, this.laps, this.track.id) : null;
+      const ai = !isMe && myId === 'solo' && AI_IDS.includes(g.ai) ? makeAI(g.ai, Math.random, this.laps, this.track.id, this.weather) : null;
       if (ai) {
-        // The best computer drivers get a stronger engine and more cornering grip.
+        // The best computer drivers get a stronger engine and more cornering grip (already
+        // cut for the rain in their profile).
         car.accK = ai.cfg.acc || 1;
         car.latK = ai.cfg.lat || 1;
       }
@@ -197,7 +203,7 @@ export class RaceManager extends Emitter {
     this.endPending = 0;
     this.hostOrder = null;
     this.minTime = ((this.laps * this.track.length) / PHYS.VTOP_BOOST) * 1000;
-    this.emit('start', { laps: this.laps, raceId: this.raceId, mode: this.mode });
+    this.emit('start', { laps: this.laps, raceId: this.raceId, mode: this.mode, weather: this.weather });
   }
 
   // --- per-frame ----------------------------------------------------------

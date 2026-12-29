@@ -1027,6 +1027,99 @@ console.log('VS AI');
     assert.equal(r.results[5].isMe, true);
   });
 }
+console.log('Weather');
+{
+  const { WET } = await import('../src/utils/Constants.js');
+  await test('rain: every car has less cornering grip and braking; night and day are dry; unknown conditions are a dry day', () => {
+    const t = new Track('suzuka');
+    const race = new RaceManager(t);
+    race.clock = () => 1;
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 3, 'suzuka', 'normal', 'hard', 'rain');
+    assert.equal(race.weather, 'rain');
+    for (const e of race.entries.values()) {
+      assert.ok(Math.abs(e.car.latK - WET.GRIP) < 1e-9, 'grip cut');
+      assert.equal(e.car.brakeK, WET.BRAKE);
+    }
+    const ai = [...race.entries.values()].find((e) => e.ai);
+    assert.ok(ai.ai.cfg.brake < 0.78, 'the computer driver plans for the longer braking');
+    race.abort();
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 3, 'suzuka', 'normal', 'pro', 'rain');
+    const pro = [...race.entries.values()].find((e) => e.ai);
+    assert.ok(Math.abs(pro.car.latK - 1.7 * WET.GRIP) < 1e-9 || Math.abs(pro.car.latK - 1.5 * WET.GRIP) < 1e-9, 'the F1 Driver loses grip too');
+    for (const w of ['night', 'day', 'snow', undefined]) {
+      race.abort();
+      race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 3, 'suzuka', 'normal', null, w);
+      assert.equal(race.weather, w === 'night' ? 'night' : 'day');
+      assert.equal(race.me.car.latK, 1);
+      assert.equal(race.me.car.brakeK, 1);
+    }
+    race.abort();
+  });
+  await test('rain: the test driver needs longer to stop from top speed', () => {
+    const t = new Track('suzuka');
+    const stop = (brakeK) => {
+      const car = new Car('x');
+      car.place(t.gridSlot(0));
+      car.brakeK = brakeK;
+      car.vx = Math.cos(car.angle) * 600;
+      car.vy = Math.sin(car.angle) * 600;
+      car.derive();
+      const x0 = car.x;
+      const y0 = car.y;
+      for (let i = 0; i < 600 && car.vf > 16; i++) stepCar(car, { throttle: 0, brake: 1, steer: 0 }, t, PHYS.FIXED_DT);
+      return Math.hypot(car.x - x0, car.y - y0);
+    };
+    assert.ok(stop(WET.BRAKE) > stop(1) * 1.15, 'longer braking distance');
+  });
+  await test('rain: every computer level finishes a clean race on every circuit, slower than in the dry', () => {
+    for (const def of TRACKS) {
+      for (const level of ['easy', 'pro']) {
+        const t = new Track(def.id);
+        const times = {};
+        for (const w of ['day', 'rain']) {
+          const race = new RaceManager(t);
+          let now = 5_000_000;
+          race.clock = () => now;
+          race.contact = false; // pace only
+          race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 2, def.id, 'normal', level, w);
+          const ais = [...race.entries.values()].filter((e) => e.ai);
+          for (let i = 0; i < 400 * 60 && !ais.every((e) => e.finished); i++) {
+            now += TICK;
+            race.update();
+          }
+          for (const e of ais) {
+            assert.ok(e.finished, `${def.name} ${level} ${w}: ${e.car.name} finished`);
+            assert.equal(e.ai.resets || 0, 0, `${def.name} ${level} ${w}: nobody stuck`);
+          }
+          times[w] = ais.reduce((a, e) => a + e.finishTime, 0) / ais.length;
+        }
+        assert.ok(times.rain > times.day + 500, `${def.name} ${level}: slower in the rain (${(times.day / 1000).toFixed(1)} / ${(times.rain / 1000).toFixed(1)})`);
+      }
+    }
+  });
+  await test('a room: the host chooses the conditions, every player races in them', async () => {
+    const hubW = new Hub();
+    const two = [0, 1].map((i) => makeClient(hubW, i));
+    track.load('suzuka');
+    const code = await two[0].room.create({ name: 'Arif', color: 'ferrari', design: 'arrow', weather: 'night' });
+    await run(hubW, two, 300);
+    await two[1].room.join(code, { name: 'Amir', color: 'williams', design: 'viper', weather: 'rain' });
+    await run(hubW, two, 1500);
+    assert.equal(two[1].room.weather, 'night', 'the joiner takes the host\'s choice');
+    two[1].room.setWeather('day');
+    assert.equal(two[1].room.weather, 'night', 'only the host can change it');
+    two[0].room.setWeather('rain');
+    await run(hubW, two, 1500);
+    assert.equal(two[1].room.weather, 'rain');
+    two[0].race.hostStart(two[0].room.players, 1, 'suzuka', 'normal', two[0].room.weather);
+    await run(hubW, two, 800);
+    for (const k of two) {
+      assert.equal(k.race.weather, 'rain');
+      assert.ok(Math.abs(k.race.me.car.latK - WET.GRIP) < 1e-9);
+    }
+    for (const k of two) k.race.abort();
+  });
+}
 await test('a hard race is at least two laps', () => {
   const t = new Track('suzuka');
   const race = new RaceManager(t);

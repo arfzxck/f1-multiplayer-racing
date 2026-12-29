@@ -4,7 +4,7 @@
 // An AI car is driven through exactly the same controls as a player (throttle, brake,
 // steering, boost) and runs through the same physics, barriers and pit rules. The
 // levels differ in how close to the limit the driver goes and how often it gets it wrong.
-import { EXTREME, PHYS, TRACK } from '../utils/Constants.js';
+import { EXTREME, PHYS, TRACK, WET } from '../utils/Constants.js';
 import { clamp, wrapAngle } from '../utils/Helpers.js';
 import { racingLine } from './RacingLine.js';
 
@@ -38,9 +38,11 @@ const p = {};
 const q = {};
 
 /** Fresh driver state for one race. `rnd` is a 0..1 random source. */
-export function makeAI(levelId, rnd = Math.random, laps = 3, trackId = null) {
+export function makeAI(levelId, rnd = Math.random, laps = 3, trackId = null, weather = 'day') {
   const level = aiLevel(levelId);
-  const cfg = level.tune && level.tune[trackId] ? { ...level, ...level.tune[trackId] } : level;
+  let cfg = level.tune && level.tune[trackId] ? { ...level, ...level.tune[trackId] } : level;
+  // In the rain its car has less grip and braking, and it plans its corners for that.
+  if (weather === 'rain') cfg = { ...cfg, lat: (cfg.lat || 1) * WET.GRIP, brake: cfg.brake * WET.BRAKE };
   return {
     cfg,
     rnd,
