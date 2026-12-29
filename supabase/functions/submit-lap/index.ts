@@ -45,9 +45,15 @@ Deno.serve(async (req) => {
     .select('id', { count: 'exact', head: true })
     .eq('name', res.row.name)
     .gte('created_at', since);
-  if (countError) return reply(500, { ok: false, reason: 'could not check' });
+  if (countError) {
+    console.error('count failed', countError.message, countError.code, Object.keys(Deno.env.toObject()).filter((k) => k.startsWith('SUPABASE')));
+    return reply(500, { ok: false, reason: 'could not check' });
+  }
   if ((count ?? 0) >= PER_HOUR) return reply(429, { ok: false, reason: 'too many laps this hour' });
   const { error } = await sb.from('lap_records').insert(res.row);
-  if (error) return reply(500, { ok: false, reason: 'could not store' });
+  if (error) {
+    console.error('insert failed', error.message, error.code);
+    return reply(500, { ok: false, reason: 'could not store' });
+  }
   return reply(200, { ok: true });
 });
