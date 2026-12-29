@@ -1145,9 +1145,21 @@ export class Renderer3D {
         cam.lookAt(car.x + fx * 120, 4 + h, car.y + fy * 120);
         cam.fov = 66 + speedN * 14;
       } else {
-        const dist = 74 + speedN * 26;
-        cam.position.set(car.x - fx * dist + jx, 30 + speedN * 6 + jy + h, car.y - fy * dist);
-        cam.lookAt(car.x + fx * 70, 8 + h, car.y + fy * 70);
+        // The detailed car is lower and slimmer than the built-in one, so the camera sits
+        // closer and lower to frame it at the same size on screen.
+        const m = this.cars.get(car.id)?.model;
+        let dist = m ? 52 + speedN * 18 : 74 + speedN * 26;
+        // Keep the camera inside the barriers: after a crash it would otherwise look
+        // through the catch fence. Pull it in towards the car until it is clear.
+        const t = this.track;
+        const tmp = this._camNear || (this._camNear = {});
+        for (let k = 0; k < 8; k++) {
+          const near = t.nearest(car.x - fx * dist, car.y - fy * dist, car.near?.idx ?? -1, tmp);
+          if (near.dist < t.limitIdx(near.idx, near.lat >= 0 ? 1 : -1) - 6 || dist < 22) break;
+          dist *= 0.75;
+        }
+        cam.position.set(car.x - fx * dist + jx, (m ? 21 : 30) + speedN * (m ? 5 : 6) + jy + h, car.y - fy * dist);
+        cam.lookAt(car.x + fx * 70, (m ? 5 : 8) + h, car.y + fy * 70);
         cam.fov = 60 + speedN * 16 + (car.boosting ? 5 : 0);
       }
       cam.updateProjectionMatrix();
