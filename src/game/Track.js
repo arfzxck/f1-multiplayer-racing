@@ -25,6 +25,7 @@ export class Track {
     this.limit = def.half + def.runoff;
     this.theme = def.theme;
     this._build();
+    this._walls = new Map();
     this._buildDecor();
     this.version++;
     return this;
@@ -382,6 +383,118 @@ export class Track {
     const p = this.pit;
     if (!p || (near.lat >= 0 ? 1 : -1) !== p.side) return null;
     return this.pitAt(this.lineDs(near.s), this._pq || (this._pq = {}));
+  }
+
+  /**
+   * Where the barrier on one side (1 right, -1 left) stands at every centreline sample,
+   * `extra` units further out, as { x, y } arrays.
+   *
+   * The barrier is the edge of the area within limitIdx of the centreline. Simply
+   * offsetting each sample along its normal gives that edge, except on the inside of a
+   * corner tighter than the offset: there the offset points run backwards and the line
+   * folds over itself across the road. Those points lie inside the area (closer to
+   * another part of the centreline than the offset), so they are cut out. A short run is
+   * closed with the point where the barrier lines either side of it meet. Where there is
+   * no such point on the edge of the area (between the legs of a tight hairpin the whole
+   * space is run-off) the run is left open: `gap` marks those samples.
+   */
+  wallLine(side, extra = 0) {
+    const key = side + '|' + extra;
+    const cached = this._walls.get(key);
+    if (cached) return cached;
+    const n = this.n;
+    const x = new Float64Array(n);
+    const y = new Float64Array(n);
+    const off = new Float64Array(n);
+    let maxOff = 0;
+    for (let i = 0; i < n; i++) {
+      off[i] = this.limitIdx(i, side) + extra;
+      maxOff = Math.max(maxOff, off[i]);
+      x[i] = this.px[i] - this.ty[i] * off[i] * side;
+      y[i] = this.py[i] + this.tx[i] * off[i] * side;
+    }
+    // Only the nearby stretch of the lap can fold a barrier (the far parts are kept at
+    // least two barrier widths away), and a bridge crosses over without touching.
+    const W = Math.ceil((Math.PI * maxOff) / TRACK.SAMPLE_STEP) + 2;
+    const covered = new Uint8Array(n);
+    const gap = new Uint8Array(n);
+    // Distance from a point to the nearby stretch of centreline around sample i
+    const localDist = (i, qx, qy) => {
+      let best = Infinity;
+      for (let d = -W; d <= W; d++) {
+        const j = (i + d + n) % n;
+        best = Math.min(best, Math.hypot(qx - this.px[j], qy - this.py[j]));
+      }
+      return best;
+    };
+    let any = false;
+    for (let i = 0; i < n; i++) {
+      const r2 = (off[i] - 3) ** 2;
+      for (let d = -W; d <= W; d++) {
+        if (d === 0) continue;
+        const j = (i + d + n) % n;
+        const dx = x[i] - this.px[j];
+        const dy = y[i] - this.py[j];
+        if (dx * dx + dy * dy < r2) {
+          covered[i] = 1;
+          any = true;
+          break;
+        }
+      }
+    }
+    if (any && covered.some((c) => !c)) {
+      let start = 0;
+      while (covered[start]) start++; // begin outside a run, so runs never wrap
+      for (let k = 1; k <= n; k++) {
+        const a = (start + k) % n;
+        if (!covered[a]) continue;
+        let len = 0;
+        while (covered[(a + len) % n] && len < n) len++;
+        const b = (a + len - 1) % n;
+        const p1 = (a - 1 + n) % n;
+        const p2 = (a - 2 + n) % n;
+        const q1 = (b + 1) % n;
+        const q2 = (b + 2) % n;
+        // Where the barrier coming into the run meets the barrier leaving it
+        let cx = NaN;
+        let cy = NaN;
+        const ux = x[p1] - x[p2];
+        const uy = y[p1] - y[p2];
+        const vx = x[q2] - x[q1];
+        const vy = y[q2] - y[q1];
+        const den = ux * vy - uy * vx;
+        if (Math.abs(den) > 1e-6) {
+          const tt = ((x[q1] - x[p1]) * vy - (y[q1] - y[p1]) * vx) / den;
+          const ix = x[p1] + ux * tt;
+          const iy = y[p1] + uy * tt;
+          const mx = (x[p1] + x[q1]) / 2;
+          const my = (y[p1] + y[q1]) / 2;
+          // A real corner of the barrier: close to the run, and on the edge of the area.
+          let lo = Infinity;
+          for (let m = -1; m <= len; m++) lo = Math.min(lo, off[(a + m + n) % n]);
+          if (Math.hypot(ix - mx, iy - my) < TRACK.SAMPLE_STEP * (len + 3) && localDist(a, ix, iy) > lo - 5) {
+            cx = ix;
+            cy = iy;
+          }
+        }
+        for (let m = 0; m < len; m++) {
+          const i = (a + m) % n;
+          if (Number.isNaN(cx)) {
+            // Left open; the points stay finite (they are drawn as nothing).
+            gap[i] = 1;
+            x[i] = m < len / 2 ? x[p1] : x[q1];
+            y[i] = m < len / 2 ? y[p1] : y[q1];
+          } else {
+            x[i] = cx;
+            y[i] = cy;
+          }
+        }
+        k += len - 1;
+      }
+    }
+    const line = { x, y, gap };
+    this._walls.set(key, line);
+    return line;
   }
 
   /** Outermost barrier on one side (1 right, -1 left) at a centreline sample. */

@@ -221,6 +221,31 @@ for (const def of TRACKS) {
     assert.equal(t.grandstands.length, 6, 'six name banners');
     for (let i = 0; i < 6; i++) assert.ok(t.nearest(t.gridSlot(i).x, t.gridSlot(i).y).dist < t.half - 15, 'grid slot on asphalt');
   });
+  await test(`${def.name}: the barriers never stand on the road, also on the inside of tight corners`, () => {
+    const t = new Track(def.id);
+    const tmp = {};
+    let folds = 0;
+    for (const side of [-1, 1]) {
+      const w = t.wallLine(side);
+      for (let i = 0; i < t.n; i++) {
+        if (w.gap[i]) {
+          folds++;
+          continue;
+        }
+        // Measured against the nearby stretch of the lap only (the bridge crosses over another road).
+        let best = Infinity;
+        for (let d = -80; d <= 80; d++) {
+          const j = (i + d + t.n) % t.n;
+          best = Math.min(best, Math.hypot(w.x[i] - t.px[j], w.y[i] - t.py[j]));
+        }
+        assert.ok(best > t.limitIdx(i, side) - 6, `barrier ${best.toFixed(0)} from the centreline at sample ${i}`);
+        if (w.x[i] === w.x[(i + 1) % t.n] && w.y[i] === w.y[(i + 1) % t.n]) folds++;
+        t.nearest(w.x[i], w.y[i], i, tmp);
+      }
+    }
+    const tight = t.cornerRanges.filter((r) => r.r < t.limit - 5).length;
+    if (tight) assert.ok(folds > 0, 'the folds of the tight corners were cut out');
+  });
   await test(`${def.name}: the test driver completes a clean lap`, () => {
     const t = new Track(def.id);
     const car = new Car('bot');

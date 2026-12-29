@@ -209,12 +209,21 @@ export class Renderer3D {
     const pos = new Float32Array(count * 18);
     const col = new Float32Array(count * 18);
     const uv = new Float32Array(count * 12);
-    const offAt = (k, o) => (typeof o === 'function' ? o(((k % n) + n) % n) : o);
+    // An offset may also be { side, extra }: the barrier line on that side (Track.wallLine),
+    // which has the folds on the inside of tight corners cut out.
+    const offAt = (k, o) => (typeof o === 'function' ? o(((k % n) + n) % n) : typeof o === 'object' ? o.side * (t.limit + o.extra) : o);
     const c = new THREE.Color();
     // Offsets and heights may be numbers or functions of the sample index.
     // Heights sit on top of the road's own height (bridges).
     const pt = (k, o, y, arr, at) => {
       const i = ((k % n) + n) % n;
+      if (typeof o === 'object') {
+        const w = t.wallLine(o.side, o.extra);
+        arr[at] = w.x[i];
+        arr[at + 1] = (typeof y === 'function' ? y(i) : y) + t.hgt[i];
+        arr[at + 2] = w.y[i];
+        return;
+      }
       const off = typeof o === 'function' ? o(i) : o;
       arr[at] = t.px[i] - t.ty[i] * off;
       arr[at + 1] = (typeof y === 'function' ? y(i) : y) + t.hgt[i];
@@ -229,6 +238,9 @@ export class Renderer3D {
       pt(k + 1, o1, y1, pos, a + 9);
       pt(k, o2, y2, pos, a + 12);
       pt(k + 1, o2, y2, pos, a + 15);
+      // An open stretch of barrier (Track.wallLine gap): draw nothing there.
+      const gapAt = (o, kk) => typeof o === 'object' && t.wallLine(o.side, o.extra).gap[((kk % n) + n) % n];
+      if (gapAt(o1, k) || gapAt(o1, k + 1) || gapAt(o2, k) || gapAt(o2, k + 1)) for (let v = 1; v < 6; v++) pos.copyWithin(a + v * 3, a, a + 3);
       // Surface texture coordinates: across the road, and along the lap
       [[k, o1], [k, o2], [k + 1, o1], [k + 1, o1], [k, o2], [k + 1, o2]].forEach(([kk, o], v) => {
         uv[s * 12 + v * 2] = offAt(kk, o) / 64;
@@ -274,7 +286,7 @@ export class Renderer3D {
       return m;
     };
     // Run-off grass, edge lines, asphalt, rubbered racing line
-    add(this._ribbon(0, n, (i) => -t.limitIdx(i, -1), 0.2, (i) => t.limitIdx(i, 1), 0.2, () => t.theme.verge), 1, turf);
+    add(this._ribbon(0, n, { side: -1, extra: 0 }, 0.2, { side: 1, extra: 0 }, 0.2, () => t.theme.verge), 1, turf);
     add(this._ribbon(0, n, -t.half - 4, 0.4, t.half + 4, 0.4, () => 0xf0f2f5), 2);
     add(this._ribbon(0, n, -t.half, 0.6, t.half, 0.6, () => 0x33353d), 4, asphalt);
     add(this._ribbon(0, n, -32, 0.7, 32, 0.7, () => 0x2a2c33), 5, asphalt);
@@ -317,8 +329,9 @@ export class Renderer3D {
     const inTunnel = (i) => !!tun && (tun.from <= tun.to ? i >= tun.from && i <= tun.to : i >= tun.from || i <= tun.to);
     const posts = [];
     for (const side of [-1, 1]) {
-      const o = (i) => side * t.limitIdx(i, side);
-      const o7 = (i) => side * (t.limitIdx(i, side) + 7);
+      const o = { side, extra: 0 };
+      const o7 = { side, extra: 7 };
+      const fl = t.wallLine(side, 3.5);
       add(this._ribbon(0, n, o, 0, o, 4, foot), 0);
       add(this._ribbon(0, n, o, 4, o, 18, wall), 0);
       add(this._ribbon(0, n, o, 18, o7, 18, cap), 0);
@@ -329,8 +342,9 @@ export class Renderer3D {
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         if (inTunnel(i) || inTunnel(j)) continue;
-        const a = [t.px[i] - t.ty[i] * (o(i) + side * 3.5), t.hgt[i], t.py[i] + t.tx[i] * (o(i) + side * 3.5)];
-        const b = [t.px[j] - t.ty[j] * (o(j) + side * 3.5), t.hgt[j], t.py[j] + t.tx[j] * (o(j) + side * 3.5)];
+        const a = [fl.x[i], t.hgt[i], fl.y[i]];
+        const b = [fl.x[j], t.hgt[j], fl.y[j]];
+        if ((a[0] === b[0] && a[2] === b[2]) || fl.gap[i] || fl.gap[j]) continue; // cut out on the inside of a tight corner
         const u0 = i * 0.3;
         const u1 = u0 + 0.3;
         pos.push(a[0], a[1] + 18, a[2], b[0], b[1] + 18, b[2], a[0], a[1] + 52, a[2], a[0], a[1] + 52, a[2], b[0], b[1] + 18, b[2], b[0], b[1] + 52, b[2]);
