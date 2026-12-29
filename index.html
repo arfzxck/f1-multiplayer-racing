@@ -177,6 +177,10 @@
             <ol id="slots" class="slots"></ol>
             <aside class="lobby-side">
               <div class="field">
+                <span>Quick chat</span>
+                <div id="lobby-chat" class="chat-buttons"></div>
+              </div>
+              <div class="field">
                 <span>Your colour</span>
                 <div id="lobby-colors" class="swatches"></div>
               </div>
@@ -247,6 +251,7 @@
               <h3>Driving tips</h3>
               <p><b>Driving assist</b> (Settings): with Steering + braking the car follows the racing line and brakes for the corners itself, so you can just hold the gas; press left or right to pass a car or to turn into the pit lane. Braking only leaves the steering to you, Off (the default) gives no help. In the rain every car has less grip, so it turns less at speed.</p>
               <p><b>Braking marker</b> (Settings): red and amber chevrons on the road show where to start braking for the next corner at your current speed. Brake when you reach them. A short tap of a steering key turns the wheel a little, holding it turns more. A gamepad works too: RT gas, LT brake, left stick to steer, A boost, X handbrake, Y camera, Start pause.</p>
+              <p>The minimap names the next corner as you come up to it. In an online room, send quick chat messages from the lobby, or in the race with the 💬 button or the keys 1-8. After the race, <b>Watch replay</b> on the results screen shows your last lap again with TV cameras.</p>
               <p>Brake before the corner, not in it. Grass is slow and the barriers cost speed. Boost drains while held and needs a moment to recharge, so save it for the straights. Press C to switch between the chase and cockpit cameras. Laps only count if you drive the whole circuit in the right direction.</p>
               <h3>On a phone or tablet</h3>
               <p>Steer with the round arrows on the left. The gas and brake pedals are on the right. To boost, keep holding the gas and push your finger upward; slide back down to stop boosting. The game is always shown in landscape: hold the phone sideways. On Android the game goes full screen at your first tap. On iPhone, Safari cannot hide its bars: tap Share, then Add to Home Screen, and open the game from that icon to play full screen.</p>
@@ -294,8 +299,10 @@
             </table>
           </div>
           <p id="results-hint" class="hint center"></p>
+          <div id="results-chat" class="chat-buttons hidden"></div>
           <div class="results-actions">
             <button id="btn-rematch" class="btn btn-primary btn-xl"><span>Rematch</span><i>&#9654;</i></button>
+            <button id="btn-replay" class="btn">&#9654; Watch replay</button>
             <button id="btn-to-lobby" class="btn">Return to Lobby</button>
             <button id="btn-to-menu" class="btn btn-ghost">Main Menu</button>
           </div>
@@ -316,9 +323,11 @@
         <button id="hud-cam" title="Change camera (C)">&#127909;</button>
         <button id="hud-full" class="hidden" title="Full screen">&#9974;</button>
         <button id="hud-pause" class="hidden" title="Pause (P)">&#10074;&#10074;</button>
+        <button id="hud-chat" class="hidden" title="Quick chat (1-8)">&#128172;</button>
         <button id="hud-quit" title="Leave race">&#10005;</button>
         <span id="hud-status"></span>
       </div>
+      <div id="hud-chat-menu" class="chat-menu hidden"></div>
       <div class="hud-board">
         <div class="board-title">LIVE ORDER</div>
         <ol id="board"></ol>
@@ -369,6 +378,18 @@
       </div>
     </div>
     <div id="toasts" aria-live="polite"></div>
+    <div id="chat-feed" aria-live="polite"></div>
+    <div id="replay-bar" class="replay-bar hidden">
+      <div class="rp-row">
+        <span class="rp-tag">REPLAY</span>
+        <span id="rp-title">Your last lap</span>
+        <span id="rp-time">0:00.0</span>
+        <button id="rp-cam" class="btn btn-sm">Chase camera</button>
+        <button id="rp-speed" class="btn btn-sm">2&times;</button>
+        <button id="rp-exit" class="btn btn-sm btn-primary">Exit</button>
+      </div>
+      <div class="rp-progress"><i id="rp-fill"></i></div>
+    </div>
 
     <script type="module" src="/src/main.js"></script>
   </body>

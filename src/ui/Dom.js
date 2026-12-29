@@ -11,6 +11,7 @@ export function showScreen(name) {
   for (const s of SCREENS) $(`#screen-${s}`).classList.toggle('active', s === name);
   $('#hud').classList.toggle('hidden', name !== 'game');
   document.body.classList.toggle('racing', name === 'game');
+  document.body.classList.toggle('replaying', name === 'replay');
   const active = $(`#screen-${name}`);
   if (active) active.scrollTop = 0;
 }

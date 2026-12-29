@@ -46,6 +46,23 @@ export const WEATHER = [
   { id: 'rain', name: 'Rain', blurb: 'Wet track: less grip, longer braking, spray from the cars' },
 ];
 export const WEATHER_IDS = WEATHER.map((w) => w.id);
+
+// Quick chat: fixed messages only (nothing typed, so nothing to moderate).
+export const QUICK_CHAT = [
+  { id: 'gl', text: 'Good luck!' },
+  { id: 'ready', text: 'Ready!' },
+  { id: 'wait', text: 'Wait for me' },
+  { id: 'go', text: "Let's go!" },
+  { id: 'gg', text: 'GG' },
+  { id: 'nice', text: 'Nice race' },
+  { id: 'sorry', text: 'Sorry!' },
+  { id: 'again', text: 'Rematch?' },
+  { id: 'up', text: '\u{1F44D}' },
+  { id: 'lol', text: '\u{1F602}' },
+  { id: 'fire', text: '\u{1F525}' },
+  { id: 'wow', text: '\u{1F62E}' },
+];
+export const CHAT_GAP_MS = 1500; // the shortest time between two messages from one player
 export const WET = {
   GRIP: 0.78, // share of the cornering grip left on a wet track
   BRAKE: 0.8, // share of the braking power

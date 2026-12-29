@@ -1328,6 +1328,112 @@ console.log('Controls');
     assert.equal(at(60, 100, false), null, 'slow: nothing to show');
   });
 }
+// ---------------------------------------------------------------------------
+console.log('Corner names and quick chat');
+{
+  await test('every circuit names its main corners, in lap order, each on its own bend', () => {
+    for (const def of TRACKS) {
+      const t = new Track(def.id);
+      assert.ok(t.cornerNames.length >= 4, `${def.name}: ${t.cornerNames.length} names`);
+      const names = new Set(t.cornerNames.map((k) => k.name));
+      assert.equal(names.size, t.cornerNames.length, `${def.name}: no name twice`);
+      for (let i = 1; i < t.cornerNames.length; i++) assert.ok(t.cornerNames[i].s - t.cornerNames[i - 1].s > 150, `${def.name}: ${t.cornerNames[i].name} too close to the one before`);
+      // Each name sits on a bend (curvature there), not on a straight.
+      for (const k of t.cornerNames) assert.ok(Math.abs(t.curv[k.idx]) > 0, `${def.name}: ${k.name} on a bend`);
+    }
+    const t = new Track('belgium');
+    const k = t.cornerNames.find((c) => c.name === 'Eau Rouge');
+    assert.equal(t.nextCorner(k.s - 300, 900).name, 'Eau Rouge', 'shown on the way up to it');
+    assert.equal(t.nextCorner(k.s + 100, 900).name, 'Raidillon', 'then the next one');
+    assert.equal(t.nextCorner(4500, 900), null, 'nothing halfway down the Kemmel straight');
+  });
+  await test('quick chat: a message reaches the other player with the sender\'s name; spam and unknown messages are dropped', async () => {
+    const hubC = new Hub();
+    const two = [0, 1].map((i) => makeClient(hubC, i));
+    const code = await two[0].room.create({ name: 'Host', color: 'ferrari', design: 'arrow' });
+    await run(hubC, two, 300);
+    await two[1].room.join(code, { name: 'Guest', color: 'williams', design: 'viper' });
+    await run(hubC, two, 1500);
+    const got = [[], []];
+    two.forEach((k, i) => k.room.on('chat', (m) => got[i].push(m)));
+    assert.equal(two[0].room.chat('gg'), true);
+    assert.equal(two[0].room.chat('gl'), false, 'too soon after the last one');
+    assert.equal(two[0].room.chat('not-a-message'), false);
+    two[1].room.send('chat', { c: 'hacked text' });
+    await run(hubC, two, 400);
+    assert.deepEqual(got[1].map((m) => [m.name, m.text, m.mine]), [['Host', 'GG', false]]);
+    assert.deepEqual(got[0].map((m) => [m.text, m.mine]), [['GG', true]], 'the sender sees their own message, and nothing invented');
+    await run(hubC, two, 1600);
+    assert.equal(two[0].room.chat('again'), true, 'allowed again after a moment');
+    await run(hubC, two, 400);
+    assert.equal(got[1].at(-1).text, 'Rematch?');
+    for (const k of two) k.room.leave();
+  });
+}
+// ---------------------------------------------------------------------------
+console.log('Replay');
+{
+  const { ReplayPlayer, replayWindow, REPLAY } = await import('../src/game/Replay.js');
+  await test('replay: a VS AI race is recorded; the last lap plays back where every car really was', () => {
+    const t = new Track('suzuka');
+    const race = new RaceManager(t);
+    let now = 7_000_000;
+    race.clock = () => now;
+    race.assist = 'full';
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 2, 'suzuka', 'normal', 'medium', 'day');
+    // Remember where the cars were at a few moments of the race, to compare.
+    const seen = [];
+    for (let i = 0; i < 200 * 60 && race.phase !== 'ended'; i++) {
+      now += TICK;
+      race.input = { throttle: 1, brake: 0, steer: 0 };
+      const before = race.recorder.count;
+      race.update();
+      if (race.recorder.count > before && race.recorder.count % 37 === 0) seen.push({ t: race.recorder.lastT, cars: [...race.entries.values()].map((e) => [e.id, e.car.x, e.car.y]) });
+    }
+    assert.ok(race.me.finished, 'finished');
+    const w = replayWindow(race.me, race.recorder);
+    const ct = race.me.tracker.crossTimes;
+    assert.equal(w.from, ct.at(-2), 'starts at the line, one lap before the finish');
+    assert.equal(w.to, ct.at(-1) + REPLAY.AFTER_MS);
+    const clip = race.recorder.clip(w.from, w.to);
+    assert.ok(clip && clip.to - clip.from > 20000, 'a whole lap');
+    assert.equal(clip.cars.length, 6, 'every car');
+    const p = new ReplayPlayer(clip);
+    let checked = 0;
+    for (const s of seen) {
+      if (s.t < clip.from || s.t > clip.to) continue;
+      p.seek(s.t);
+      for (const [id, x, y] of s.cars) {
+        const r = p.cars.find((c) => c.info.id === id);
+        assert.ok(Math.hypot(r.car.x - x, r.car.y - y) < 0.5, 'same place');
+      }
+      checked++;
+    }
+    assert.ok(checked >= 5, `compared ${checked} moments`);
+    // Between two snapshots the cars move smoothly.
+    p.seek(clip.from + 1000);
+    const a = [p.me.x, p.me.y];
+    p.seek(clip.from + 1025);
+    assert.ok(Math.hypot(p.me.x - a[0], p.me.y - a[1]) < 25, 'no jumps');
+    assert.ok(p.cars.every((c) => c.car !== race.entries.get(c.info.id).car), 'the race cars are left alone');
+  });
+  await test('replay: only the last couple of minutes are kept, however long the race', () => {
+    const t = new Track('monaco');
+    const race = new RaceManager(t);
+    let now = 8_000_000;
+    race.clock = () => now;
+    race.assist = 'full';
+    race.startSolo({ name: 'Me', color: 'teal', design: 'arrow' }, 10, 'monaco', 'normal', null, 'day');
+    for (let i = 0; i < 260 * 60; i++) {
+      now += TICK;
+      race.input = { throttle: 1, brake: 0, steer: 0 };
+      race.update();
+    }
+    const sp = race.recorder.span();
+    assert.ok(sp.to - sp.from <= REPLAY.KEEP_S * 1000 + 100 && sp.to - sp.from > (REPLAY.KEEP_S - 5) * 1000, `kept ${(sp.to - sp.from) / 1000} s`);
+    assert.ok(race.recorder.d.length <= REPLAY.HZ * REPLAY.KEEP_S * 8, 'fixed memory');
+  });
+}
 await test('a hard race is at least two laps', () => {
   const t = new Track('suzuka');
   const race = new RaceManager(t);

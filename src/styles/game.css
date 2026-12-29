@@ -160,3 +160,29 @@ body.cockpit-cam:not(.touch-ui) .hud-dash { display: none; }
 /* Cockpit view on a phone: the controls go see-through so the wheel and mirrors show behind them. */
 body.cockpit-cam.touch-ui .tbtn:not(.on) { background-color: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.45); box-shadow: none; }
 body.cockpit-cam.touch-ui .pedal-btn:not(.on) { background: radial-gradient(circle, rgba(255, 255, 255, 0.35) 0 5px, transparent 6px) 1px 4px / 22px 22px, rgba(255, 255, 255, 0.07); }
+
+/* Quick chat */
+#chat-feed { position: fixed; left: calc(12px + var(--safe-l)); top: 50%; transform: translateY(-50%); z-index: 60; display: flex; flex-direction: column; gap: 4px; pointer-events: none; max-width: min(320px, 46vw); }
+#chat-feed.cool { animation: chat-shake 0.3s; }
+@keyframes chat-shake { 25% { transform: translate(-4px, -50%); } 75% { transform: translate(4px, -50%); } }
+.chat-line { background: rgba(12, 13, 16, 0.82); border: 1px solid var(--line); border-radius: 4px; padding: 5px 9px; font-size: 13px; line-height: 1.25; transition: opacity 0.4s; display: flex; gap: 6px; }
+.chat-line b { font-weight: 800; white-space: nowrap; }
+.chat-line.gone { opacity: 0; }
+.chat-buttons { display: flex; flex-wrap: wrap; gap: 5px; }
+.chat-btn { background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); color: inherit; border-radius: 14px; padding: 4px 10px; font-size: 12px; cursor: pointer; font-family: inherit; }
+.chat-btn:hover { border-color: var(--red); }
+.chat-btn:active { transform: scale(0.96); }
+#results-chat { justify-content: center; margin: 4px 0 10px; }
+.chat-menu { position: absolute; top: calc(56px + var(--safe-t)); left: calc(10px + var(--safe-l)); z-index: 30; max-width: 340px; padding: 8px; background: rgba(12, 13, 16, 0.92); border: 1px solid var(--line); border-radius: 6px; display: flex; flex-wrap: wrap; gap: 5px; }
+.chat-menu.hidden { display: none; }
+body.touch-ui .chat-menu { left: 50%; transform: translateX(-50%); top: calc(50px + var(--safe-t)); }
+
+/* Replay */
+.replay-bar { position: fixed; left: 50%; bottom: calc(14px + var(--safe-b)); transform: translateX(-50%); z-index: 50; background: rgba(12, 13, 16, 0.86); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px 6px; min-width: min(560px, 92vw); }
+.rp-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rp-tag { background: var(--red); color: #fff; font-weight: 900; letter-spacing: 0.12em; font-size: 12px; padding: 3px 8px; border-radius: 3px; animation: rp-blink 1.6s infinite; }
+@keyframes rp-blink { 50% { opacity: 0.55; } }
+#rp-title { font-weight: 700; flex: 1; }
+#rp-time { font-variant-numeric: tabular-nums; opacity: 0.85; }
+.rp-progress { height: 3px; background: rgba(255, 255, 255, 0.12); margin-top: 7px; border-radius: 2px; overflow: hidden; }
+.rp-progress i { display: block; height: 100%; width: 0; background: var(--red); }

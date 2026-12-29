@@ -5,6 +5,7 @@ import { brakeCue } from './Assist.js';
 import { Camera } from './Camera.js';
 import { Effects } from './Effects.js';
 import { Renderer3D } from './Renderer3D.js';
+import { ReplayPlayer } from './Replay.js';
 
 /** The frame loop: reads input, advances the race, drives effects, sound and the 3D view. */
 export class GameEngine {
@@ -23,7 +24,8 @@ export class GameEngine {
     }
     this.camera = new Camera();
     this.effects = new Effects();
-    this.mode = 'attract'; // attract (menu background) | race
+    this.mode = 'attract'; // attract (menu background) | race | replay
+    this.replay = null;
     this.attractS = 0;
     this.time = 0;
     this.last = 0;
@@ -65,6 +67,70 @@ export class GameEngine {
     this.renderer?.resetCamera();
   }
 
+  /** Play a clip from ReplayRecorder.clip(). Returns false if there is nothing to show. */
+  startReplay(clip) {
+    if (!clip || !this.renderer) return false;
+    this.replay = { player: new ReplayPlayer(clip), t: clip.from, speed: 1, cam: 'tv', tv: null, hold: 0, back: this.mode };
+    this.mode = 'replay';
+    this.effects.clear();
+    this.renderer.resetCamera();
+    this.app.audio.setEngine(false);
+    return true;
+  }
+
+  stopReplay() {
+    if (!this.replay) return;
+    this.mode = this.replay.back === 'replay' ? 'race' : this.replay.back;
+    this.replay = null;
+    this.renderer?.resetCamera();
+  }
+
+  /** One frame of a replay: move the replay cars, pick the camera, draw. */
+  _replayFrame(dt) {
+    const r = this.replay;
+    const p = r.player;
+    const t = this.track;
+    if (r.hold > 0) r.hold -= dt; // a short pause at the end before it starts again
+    else {
+      r.t += dt * 1000 * r.speed;
+      if (r.t >= p.clip.to) {
+        r.t = p.clip.to;
+        r.hold = 1.2;
+      }
+    }
+    if (r.hold <= 0 && r.t >= p.clip.to) {
+      r.t = p.clip.from;
+      r.tv = null;
+    }
+    p.seek(r.t);
+    const view = this.view;
+    view.cars.length = 0;
+    view.lights = null;
+    for (const c of p.cars) if (!c.gone) view.cars.push({ car: c.car, isMe: c.info.isMe, connected: true, label: c.car.name });
+    const me = p.me;
+    me.hint = t.nearest(me.x, me.y, me.hint, me.near).idx;
+    // TV cameras: stand beside the road ahead of the car and follow it past.
+    if (r.cam === 'tv') {
+      let ds = r.tv ? r.tv.s - me.near.s : -Infinity;
+      if (ds > t.length / 2) ds -= t.length;
+      if (ds < -t.length / 2) ds += t.length;
+      if (!r.tv || ds < -220 || ds > 900) {
+        const s = me.near.s + 420 + Math.min(300, me.speed * 0.5);
+        const q = t.pointAt(s);
+        const side = (Math.floor(s / 700) % 2) * 2 - 1;
+        // Inside the barrier, so the catch fence is not in the way.
+        const off = side * Math.max(t.half + 8, t.limitIdx(q.idx, side) - 14);
+        r.tv = { s: q.idx === undefined ? s : t.cum[q.idx], x: q.x - q.ty * off, y: q.y + q.tx * off, h: 26 + t.hgt[q.idx] };
+      }
+    }
+    view.time = this.time;
+    this.effects.update(dt);
+    const weather = this.app.race.weather;
+    this.effects.wet = weather === 'rain';
+    this.renderer.render(view, { mode: r.cam === 'tv' ? 'tv' : 'chase', dt, focus: me, weather, tv: r.tv });
+    this.onReplay?.(r);
+  }
+
   start() {
     const loop = (ts) => {
       this._frame(ts);
@@ -87,6 +153,12 @@ export class GameEngine {
     this.app.input.pollPad();
     const { app, view, camera, renderer } = this;
     if (!renderer) return;
+    if (this.mode === 'replay' && this.replay) {
+      if (renderer.trackVersion !== this.track.version) renderer.setTrack(this.track);
+      this._replayFrame(dt);
+      if (this.onFrame) this.onFrame(dt);
+      return;
+    }
     if (renderer.trackVersion !== this.track.version) {
       renderer.setTrack(this.track);
       this.effects.clear();

@@ -3,6 +3,7 @@ import { Emitter, clamp, now, randomId, sanitizeName, shuffle, wrapAngle } from 
 import { Car } from '../game/Car.js';
 import { stepCar } from '../game/Physics.js';
 import { assistInput } from '../game/Assist.js';
+import { ReplayRecorder } from '../game/Replay.js';
 import { resolveBarrier, resolveCarCar, resolvePair } from '../game/Collision.js';
 import { LapTracker } from '../game/LapManager.js';
 import { TRACK_IDS } from '../game/Tracks.js';
@@ -36,6 +37,7 @@ export class RaceManager extends Emitter {
     this.me = null;
     this.input = { ...NO_INPUT };
     this.sensitivity = 1;
+    this.recorder = new ReplayRecorder();
     this.assist = 'off'; // the player's driving assist: 'off', 'brake' or 'full' (set from the settings)
     // VS AI: cars touch and the computer drivers race in traffic. Off, every car drives
     // through the others as if alone on the track (used to measure clean-air pace).
@@ -205,6 +207,7 @@ export class RaceManager extends Emitter {
     this.endPending = 0;
     this.hostOrder = null;
     this.minTime = ((this.laps * this.track.length) / PHYS.VTOP_BOOST) * 1000;
+    this.recorder.reset([...this.entries.values()]);
     this.emit('start', { laps: this.laps, raceId: this.raceId, mode: this.mode, weather: this.weather });
   }
 
@@ -299,6 +302,7 @@ export class RaceManager extends Emitter {
         this.emit('retired', e);
       }
     }
+    if (this.phase === 'racing') this.recorder.record(Math.min(rt, this.simT), this.entries);
 
     if (this.room) {
       const racingNow = this.phase === 'racing' && !this.me.finished;

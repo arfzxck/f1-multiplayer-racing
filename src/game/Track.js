@@ -1,6 +1,7 @@
 import { TRACK } from '../utils/Constants.js';
 import { inRect, trackDef } from './Tracks.js';
 import { autoScenery } from './Scenery.js';
+import { CORNER_NAMES } from './CornerNames.js';
 import { clamp, mulberry32 } from '../utils/Helpers.js';
 
 const LOCAL_WINDOW = 45; // samples searched around the previous position
@@ -243,6 +244,16 @@ export class Track {
     out.ty = ey / el;
     out.idx = lo;
     return out;
+  }
+
+  /** The next named corner within `ahead` of distance s round the lap, or null. */
+  nextCorner(s, ahead) {
+    for (const k of this.cornerNames || []) {
+      let d = k.s - s;
+      if (d < -40) d += this.length; // just past the middle still counts for a moment
+      if (d >= -40 && d <= ahead) return k;
+    }
+    return null;
   }
 
   sectorOf(s) {
@@ -557,6 +568,17 @@ export class Track {
     this._buildBridge(def.bridge);
     this._buildPit(def.pit);
     if (!def.grandstands) autoScenery(this); // circuits without hand-placed scenery
+    // Named corners, at the middle of each bend, in lap order: { name, idx, s }.
+    this.cornerNames = (CORNER_NAMES[this.id] || [])
+      .map(([k, name]) => {
+        const c = this.cornerGeometry[k];
+        if (!c) return null;
+        const a = c.a0 + c.phi / 2;
+        const q = this.nearest(c.cx + Math.cos(a) * c.r, c.cy + Math.sin(a) * c.r, -1, {});
+        return { name, idx: q.idx, s: this.cum[q.idx] };
+      })
+      .filter(Boolean)
+      .sort((p, q) => p.s - q.s);
     this.trees = [];
     const b = this.bounds;
     const tmp = {};

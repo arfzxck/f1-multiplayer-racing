@@ -24,6 +24,8 @@ import { initHUD } from './ui/HUD.js';
 import { initResults } from './ui/Results.js';
 import { initSettings } from './ui/Settings.js';
 import { initPitGame } from './ui/PitGame.js';
+import { initChat } from './ui/Chat.js';
+import { replayWindow } from './game/Replay.js';
 
 const params = new URLSearchParams(location.search);
 const localMode = params.get('local') === '1';
@@ -113,6 +115,7 @@ function showSetupHelp() {
 const menu = initMenu(app);
 const lobby = initLobby(app);
 const hud = initHUD(app);
+const chat = initChat(app);
 const results = initResults(app);
 const settingsUi = initSettings(app);
 app.engine.onFrame = (dt) => {
@@ -228,6 +231,7 @@ app.connectRoom = async (kind, code) => {
   app.room = room;
   app.solo = false;
   app.race.attachRoom(room);
+  chat.attach(room);
   if (room.me.color !== app.profile.color) toast(`${app.profile.color} was taken, so you got the ${room.me.color} car.`);
 
   const refresh = () => {
@@ -271,7 +275,9 @@ app.connectRoom = async (kind, code) => {
 };
 
 app.leaveRoom = (toMenu = true) => {
+  stopReplay();
   pitGame.stop();
+  chat.clear();
   clearTimeout(endTimer);
   app.race.abort();
   app.race.detachRoom();
@@ -344,6 +350,7 @@ race.on('end', () => {
   renderPit();
 });
 race.on('start', () => {
+  stopReplay();
   pitGame.stop();
   clearTimeout(endTimer);
   closeModal();
@@ -353,6 +360,7 @@ race.on('start', () => {
   app.input.releaseAll();
   hud.reset();
   $('#hud-pause').classList.toggle('hidden', !app.solo);
+  chat.setOnline(!app.solo && !!app.room);
   showScreen('game');
   app.audio.setEngine(true);
 });
@@ -394,6 +402,57 @@ race.on('end', (table) => {
     const mine = table.find((r) => r.isMe);
     if (mine && mine.pos === 1 && mine.finished) app.audio.play('victory');
   }, 2200);
+});
+
+// ---------------------------------------------------------------------------
+// Replay of the player's last lap, from the results screen
+// ---------------------------------------------------------------------------
+const rpBar = $('#replay-bar');
+const renderReplayButtons = (r) => {
+  $('#rp-cam').textContent = r.cam === 'tv' ? 'Chase camera' : 'TV cameras';
+  $('#rp-speed').textContent = r.speed === 1 ? '2\u00d7' : '1\u00d7';
+};
+function stopReplay() {
+  if (!app.engine.replay) return;
+  app.engine.stopReplay();
+  rpBar.classList.add('hidden');
+  if (currentScreen() === 'replay') showScreen('results');
+}
+$('#btn-replay').addEventListener('click', () => {
+  const w = replayWindow(race.me, race.recorder);
+  const clip = w && race.recorder.clip(w.from, w.to);
+  if (!app.engine.startReplay(clip)) {
+    toast('No replay for this race.');
+    return;
+  }
+  $('#rp-title').textContent = race.me?.finished ? 'Your last lap' : 'The last minute';
+  renderReplayButtons(app.engine.replay);
+  rpBar.classList.remove('hidden');
+  showScreen('replay');
+});
+$('#rp-exit').addEventListener('click', stopReplay);
+$('#rp-cam').addEventListener('click', () => {
+  const r = app.engine.replay;
+  if (!r) return;
+  r.cam = r.cam === 'tv' ? 'chase' : 'tv';
+  r.tv = null;
+  app.engine.renderer.resetCamera();
+  renderReplayButtons(r);
+});
+$('#rp-speed').addEventListener('click', () => {
+  const r = app.engine.replay;
+  if (!r) return;
+  r.speed = r.speed === 1 ? 2 : 1;
+  renderReplayButtons(r);
+});
+app.engine.onReplay = (r) => {
+  const p = r.player;
+  const t = Math.max(0, r.t - p.clip.from);
+  $('#rp-time').textContent = `${Math.floor(t / 60000)}:${((t % 60000) / 1000).toFixed(1).padStart(4, '0')}`;
+  $('#rp-fill').style.width = `${(100 * t) / p.duration}%`;
+};
+window.addEventListener('keydown', (e) => {
+  if (currentScreen() === 'replay' && e.code === 'Escape') stopReplay();
 });
 
 // ---------------------------------------------------------------------------
@@ -480,6 +539,11 @@ app.input.onPadButton = (name) => {
     const primary = btns.find((b) => b.classList.contains('btn-primary')) || btns[0];
     if (name === 'A') primary?.click();
     else if (name === 'B') (btns.find((b) => b !== primary) || primary)?.click();
+    return;
+  }
+  if (currentScreen() === 'replay') {
+    if (name === 'B' || name === 'START') stopReplay();
+    else if (name === 'Y') $('#rp-cam').click();
     return;
   }
   if (currentScreen() !== 'game') return;

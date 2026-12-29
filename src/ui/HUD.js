@@ -5,6 +5,8 @@ import { renderBoard } from './Leaderboard.js';
 
 const ARC = 252; // length of the speedometer arc path
 
+const CORNER_AHEAD = 900; // a corner's name shows from this far before it
+
 export function initHUD(app) {
   const el = {
     pos: $('#hud-pos'),
@@ -76,6 +78,13 @@ export function initHUD(app) {
     c.strokeStyle = '#23252b';
     c.lineWidth = 3.6;
     c.stroke();
+    // Named corners: a small dot on the outline
+    c.fillStyle = 'rgba(255,255,255,0.9)';
+    for (const k of track.cornerNames) {
+      c.beginPath();
+      c.arc(track.px[k.idx] * mscale + mox, track.py[k.idx] * mscale + moy, 1.6, 0, Math.PI * 2);
+      c.fill();
+    }
     // Start line, drawn across the road
     const s = track.pointAt(0);
     c.strokeStyle = '#e3122b';
@@ -225,6 +234,25 @@ export function initHUD(app) {
     mctx.arc(car.x * mscale + mox, car.y * mscale + moy, 5, 0, Math.PI * 2);
     mctx.fill();
     mctx.stroke();
+    // The next named corner within reach: its dot in yellow and its name beside it.
+    const next = me.finished || race.phase !== 'racing' || !car.near ? null : track.nextCorner(car.near.s, CORNER_AHEAD);
+    if (next) {
+      const x = track.px[next.idx] * mscale + mox;
+      const y = track.py[next.idx] * mscale + moy;
+      mctx.fillStyle = '#ffd21a';
+      mctx.beginPath();
+      mctx.arc(x, y, 3, 0, Math.PI * 2);
+      mctx.fill();
+      mctx.font = '700 11px system-ui, sans-serif';
+      const w = mctx.measureText(next.name).width;
+      const lx = clamp(x - w / 2, 2, MW - w - 2);
+      const ly = y < 22 ? y + 16 : y - 8;
+      mctx.lineWidth = 3;
+      mctx.strokeStyle = 'rgba(10,11,14,0.9)';
+      mctx.strokeText(next.name, lx, ly);
+      mctx.fillStyle = '#ffd21a';
+      mctx.fillText(next.name, lx, ly);
+    }
   }
 
   return { update, reset, count, go, banner, hideBanner, setLastLap, get lastLap() { return lastLap; } };

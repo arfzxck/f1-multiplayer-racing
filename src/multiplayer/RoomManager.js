@@ -2,7 +2,7 @@ import { DEFAULT_LAPS, MAX_PLAYERS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, COLOR_
 import { Emitter, now, randomId, sanitizeName } from '../utils/Helpers.js';
 import { comparePlayers, freeColor, isValidCode, normalizeCode, sortPlayers } from './PlayerManager.js';
 import { DEFAULT_TRACK, TRACK_IDS } from '../game/Tracks.js';
-import { MODE_IDS, WEATHER_IDS, fixLaps } from '../utils/Constants.js';
+import { CHAT_GAP_MS, MODE_IDS, QUICK_CHAT, WEATHER_IDS, fixLaps } from '../utils/Constants.js';
 
 export class RoomError extends Error {
   constructor(code, message) {
@@ -49,6 +49,17 @@ export class RoomManager extends Emitter {
     this._bestRtt = Infinity;
     this.onMsg('ping', (d, from) => {
       if (this.isHost && d && d.to === this.id) this.send('pong', { t: d.t, h: this.clock(), to: from });
+    });
+    // Quick chat: an id from QUICK_CHAT, at most one message per CHAT_GAP_MS per player.
+    this._chatAt = new Map();
+    this.onMsg('chat', (d, from) => {
+      const msg = QUICK_CHAT.find((q) => q.id === d?.c);
+      const p = this.players.find((q) => q.id === from);
+      if (!msg || !p) return;
+      const t = this.clock();
+      if (t - (this._chatAt.get(from) ?? -Infinity) < CHAT_GAP_MS - 200) return;
+      this._chatAt.set(from, t);
+      this.emit('chat', { from, name: p.name, color: p.color, text: msg.text, mine: false });
     });
     this.onMsg('pong', (d, from) => {
       if (!d || d.to !== this.id || from !== this.hostId || typeof d.t !== 'number' || typeof d.h !== 'number') return;
@@ -327,6 +338,18 @@ export class RoomManager extends Emitter {
   }
 
   // --- messages -----------------------------------------------------------
+
+  /** Send a quick chat message by its id. Returns false if it is too soon after the last one. */
+  chat(id) {
+    const msg = QUICK_CHAT.find((q) => q.id === id);
+    if (!msg || !this.active || !this.me) return false;
+    const t = this.clock();
+    if (t - (this._chatAt.get(this.id) ?? -Infinity) < CHAT_GAP_MS) return false;
+    this._chatAt.set(this.id, t);
+    this.send('chat', { c: id });
+    this.emit('chat', { from: this.id, name: this.me.name, color: this.me.color, text: msg.text, mine: true });
+    return true;
+  }
 
   onMsg(type, fn) {
     if (!this._handlers.has(type)) this._handlers.set(type, new Set());

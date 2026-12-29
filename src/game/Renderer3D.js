@@ -1201,7 +1201,23 @@ export class Renderer3D {
     }
     this.flyInit = false;
     const car = o.focus;
-    if (car) {
+    if (car && o.mode === 'tv' && o.tv) {
+      // Replay TV camera: fixed beside the road, turning and zooming to follow the car.
+      const cam = this.camera;
+      if (this.insideCam) {
+        this.insideCam = false;
+        document.body.classList.remove('cockpit-cam');
+      }
+      const h = car.z || 0;
+      this._aimSun(car.x, h, car.y);
+      cam.near = 3;
+      cam.position.set(o.tv.x, o.tv.h, o.tv.y);
+      cam.lookAt(car.x, 6 + h, car.y);
+      const dist = Math.hypot(car.x - o.tv.x, car.y - o.tv.y, h - o.tv.h);
+      cam.fov = clamp((2 * Math.atan(60 / Math.max(dist, 1)) * 180) / Math.PI, 14, 62);
+      cam.updateProjectionMatrix();
+      this.camAngle = car.angle;
+    } else if (car) {
       // The camera heading trails the car a little, so slides and corners read clearly.
       if (this.camAngle === null) this.camAngle = car.angle;
       this.camAngle = wrapAngle(this.camAngle + wrapAngle(car.angle - this.camAngle) * (1 - Math.exp(-(o.mode === 'cockpit' ? 22 : 6.5) * dt)));
