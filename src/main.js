@@ -30,7 +30,8 @@ import { GhostPlayer, loadGhost, makeGhost, saveGhost } from './game/Ghost.js';
 import { initRecords } from './ui/RecordsScreen.js';
 import { initSeason } from './ui/SeasonScreen.js';
 import { addResult, loadSeason, nextRound, pointsFor, saveSeason, standings as seasonTable } from './multiplayer/Season.js';
-import { lapTrace, localBoard, makeRecord, saveLocal, sendRecord } from './multiplayer/Records.js';
+import { catchUpBests, lapTrace, localBoard, makeRecord, markSent, saveLocal, sendRecord } from './multiplayer/Records.js';
+import { TRACK_IDS } from './game/Tracks.js';
 
 const params = new URLSearchParams(location.search);
 const localMode = params.get('local') === '1';
@@ -469,20 +470,20 @@ function keepGhost() {
 }
 
 // Lap records: every lap I complete is kept in this browser (the best ten per circuit);
-// the online leaderboard gets a lap when it beats my best of this session.
-let sessionBest = Infinity;
+// the online leaderboard gets a lap when it beats my best at that circuit in the same
+// conditions, which keeps a whole season well inside the leaderboard's hourly limit.
 race.on('start', () => {
-  sessionBest = Infinity;
   app.lastRaced = app.track.id; // the Records screen opens on it
 });
 function recordLap(ms) {
   const rec = makeRecord({ track: app.track, name: race.me.car.name, lapMs: ms, weather: race.lapWeather, assist: app.settings.assist });
   if (!rec) return;
-  const best = localBoard(rec.track)[0];
+  const board = localBoard(rec.track);
+  const best = board[0];
+  const prev = board.find((r) => r.weather === rec.weather);
   const pb = saveLocal(rec) === 1;
   if (pb && best) toast(`New personal best on ${app.track.name}: ${formatTime(rec.lap_ms)}`, 'good');
-  if (rec.lap_ms < sessionBest) {
-    sessionBest = rec.lap_ms;
+  if (!prev || rec.lap_ms < prev.lap_ms) {
     if (app.backend === 'supabase') {
       // The path of the lap goes with it, for the leaderboard's check.
       const ct = race.me.tracker.crossTimes;
@@ -491,9 +492,11 @@ function recordLap(ms) {
       getSupabase()
         .then((sb) => sendRecord(sb, rec, lapTrace(g)))
         .then((res) => {
-          // Say so for a personal best, so it is clear the lap is on the board.
-          if (pb && res === 'stored') setTimeout(() => toast(`${formatTime(rec.lap_ms)} saved to the ${where} leaderboard`, 'good'), best ? 2500 : 0);
-          else if (pb && res === 'refused') toast('That lap was not accepted by the online leaderboard.');
+          if (res === 'stored' || res === 'refused') markSent(rec);
+          // Say so, so it is clear the lap is on the board.
+          if (res === 'stored') setTimeout(() => toast(`${formatTime(rec.lap_ms)} saved to the ${where} leaderboard`, 'good'), pb && best ? 2500 : 0);
+          else if (res === 'refused') toast('That lap was not accepted by the online leaderboard.');
+          else if (res === 'busy') toast('The online leaderboard has had a lot of laps from you this hour: your best lap is sent later.');
         })
         .catch(() => {});
     }
@@ -733,7 +736,20 @@ if (import.meta.env.DEV) window.__app = app;
 
 app.engine.start();
 // Fetch the online library in the background, so Create / Join do not wait for it.
-if (app.backend === 'supabase') setTimeout(() => getSupabase().catch(() => {}), 2500);
+if (app.backend === 'supabase') {
+  setTimeout(() => getSupabase().catch(() => {}), 2500);
+  // Best laps the leaderboard missed (offline, or the hourly limit) go up now, from their ghosts.
+  setTimeout(async () => {
+    try {
+      const ghosts = TRACK_IDS.flatMap((id) => ['day', 'night', 'rain'].map((w) => loadGhost(id, w))).filter(Boolean);
+      if (!ghosts.length) return;
+      const { sent } = await catchUpBests(await getSupabase(), app.profile.name.trim() || 'You', ghosts);
+      if (sent) toast(`${sent} best ${sent === 1 ? 'lap' : 'laps'} sent to the online leaderboard`, 'good');
+    } catch {
+      /* offline: next time */
+    }
+  }, 6000);
+}
 if (app.engine.failed) {
   modal({
     title: '3D graphics are not available',

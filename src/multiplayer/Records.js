@@ -97,7 +97,8 @@ export async function sendRecord(sb, rec, trace = null) {
     const { error } = await sb.functions.invoke('submit-lap', { body: { ...rec, trace } });
     if (!error) return 'stored';
     const status = error.context?.status;
-    if (status === 422 || status === 429 || status === 413) {
+    if (status === 429) return 'busy'; // too many laps from this name this hour: try again later
+    if (status === 422 || status === 413) {
       let why = '';
       try {
         why = (await error.context.json()).reason || '';
@@ -110,6 +111,63 @@ export async function sendRecord(sb, rec, trace = null) {
     // Not deployed (404) or not reachable: fall through to the table.
   }
   return (await insertRecord(sb, rec)) ? 'stored' : 'failed';
+}
+
+// --- best laps that did not get online --------------------------------------------
+//
+// The best lap at a circuit in each condition is kept as the ghost, with its path, so a
+// lap the leaderboard missed (offline, or too many laps in an hour) can be sent later.
+
+const SENT_KEY = 'f1mp.sent.v1';
+
+function readSent(storage) {
+  try {
+    const v = JSON.parse(storage?.getItem(SENT_KEY) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Remember that this lap is on the leaderboard (or never will be), so it is not sent again. */
+export function markSent(rec, storage = globalThis.localStorage) {
+  const all = readSent(storage);
+  const k = `${rec.track}.${rec.weather}`;
+  if (!(all[k] <= rec.lap_ms)) all[k] = rec.lap_ms;
+  try {
+    storage?.setItem(SENT_KEY, JSON.stringify(all));
+  } catch {
+    /* storage full: at worst the online check runs again next time */
+  }
+}
+
+/**
+ * Send the best laps (ghosts) the online leaderboard does not have yet. Stops at the first
+ * sign of trouble (offline, or the hourly limit) and goes on another time.
+ * Resolves to { sent, stop } with stop null, 'busy' or 'failed'.
+ */
+export async function catchUpBests(sb, name, ghosts, storage = globalThis.localStorage) {
+  const n = sanitizeName(name || '');
+  const out = { sent: 0, stop: null };
+  if (!sb || !n) return out;
+  for (const g of ghosts) {
+    if (!g || !WEATHER_IDS.includes(g.weather) || g.weather === 'changing') continue;
+    const rec = { track: g.track, name: n, lap_ms: Math.round(g.lapMs), weather: g.weather, assist: 'off' };
+    if (readSent(storage)[`${rec.track}.${rec.weather}`] <= rec.lap_ms) continue;
+    const { data, error } = await sb.from('lap_records').select('lap_ms').eq('track', rec.track).eq('name', n).eq('weather', rec.weather).lte('lap_ms', rec.lap_ms).limit(1);
+    if (error) return { ...out, stop: 'failed' };
+    if (data?.length) {
+      markSent(rec, storage);
+      continue;
+    }
+    const mine = localBoard(rec.track, storage).find((r) => r.lap_ms === rec.lap_ms && r.weather === rec.weather);
+    if (mine && ASSIST_IDS.includes(mine.assist)) rec.assist = mine.assist;
+    const res = await sendRecord(sb, rec, lapTrace(g));
+    if (res === 'busy' || res === 'failed') return { ...out, stop: res };
+    markSent(rec, storage); // stored, or refused for good
+    if (res === 'stored') out.sent++;
+  }
+  return out;
 }
 
 async function insertRecord(sb, rec) {

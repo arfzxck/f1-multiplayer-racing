@@ -1525,6 +1525,51 @@ console.log('Lap records');
     assert.equal(await R.sendRecord(c, rec, [0, 1, 2]), 'refused');
     assert.ok(!c.calls.some((x) => x[0] === 'insert'), 'a refused lap is not slipped into the table');
   });
+  await test('records: best laps the leaderboard missed are sent later from their ghosts, once, and stop at the hourly limit', async () => {
+    const mem = () => {
+      const m = new Map();
+      return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) };
+    };
+    const ghost = (track, weather, lapMs) => ({ v: 1, track, weather, lapMs, f: [0, 1, 2, 0, 0, 0, 100, 5, 6, 0, 0, 10] });
+    // A fake Supabase: `online` laps are on the board, `answers` are the function's replies in turn.
+    const board = (online, answers) => {
+      const calls = [];
+      let w = {};
+      const q = {
+        select: () => ((w = {}), q),
+        eq: (k, v) => ((w[k] = v), q),
+        lte: (k, v) => ((w.max = v), q),
+        limit: async () => ({ data: online.filter((r) => r.track === w.track && r.name === w.name && r.weather === w.weather && r.lap_ms <= w.max), error: null }),
+      };
+      return {
+        calls,
+        from: () => q,
+        functions: {
+          invoke: async (name, o) => {
+            calls.push([o.body.track, o.body.weather, o.body.lap_ms, o.body.assist, o.body.trace.length > 0]);
+            const st = answers.shift() || 0;
+            return st ? { data: null, error: { context: { status: st, json: async () => ({ reason: 'x' }) } } } : { data: { ok: true }, error: null };
+          },
+        },
+      };
+    };
+    const store = mem();
+    R.saveLocal({ track: 'usa', name: 'Ana', lap_ms: 25474, weather: 'day', assist: 'brake' }, store);
+    const ghosts = [ghost('usa', 'day', 25474), ghost('suzuka', 'day', 24201), ghost('miami', 'rain', 30000)];
+    const online = [{ track: 'suzuka', name: 'Ana', weather: 'day', lap_ms: 24201 }];
+    const sb = board(online, [0, 0]);
+    assert.deepEqual(await R.catchUpBests(sb, 'Ana', ghosts, store), { sent: 2, stop: null });
+    assert.deepEqual(sb.calls, [['usa', 'day', 25474, 'brake', true], ['miami', 'rain', 30000, 'off', true]], 'only the missing ones, with the assist of the lap');
+    const again = board([], []);
+    assert.deepEqual(await R.catchUpBests(again, 'Ana', ghosts, store), { sent: 0, stop: null });
+    assert.equal(again.calls.length, 0, 'nothing is sent twice');
+    const busy = board([], [429]);
+    assert.deepEqual(await R.catchUpBests(busy, 'Bo', ghosts, mem()), { sent: 0, stop: 'busy' });
+    assert.equal(busy.calls.length, 1, 'stops at the hourly limit, for another time');
+    const sbBusy = board([], [429]);
+    assert.equal(await R.sendRecord(sbBusy, { track: 'usa', lap_ms: 25474 }, [0, 1, 2]), 'busy');
+    assert.deepEqual(await R.catchUpBests(null, 'Ana', ghosts, store), { sent: 0, stop: null });
+  });
   await test('records: every circuit id fits the table\'s format, and a real lap passes the speed check', () => {
     for (const def of TRACKS) {
       assert.match(def.id, /^[a-z]{3,16}$/);

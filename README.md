@@ -157,6 +157,8 @@ Menu → **Records**: the lap records for each circuit, in all conditions, dry (
 
 It opens on the circuit of your last race (season rounds included). After a race, **Leaderboard** on the results screen opens that circuit's records, and Back returns to the results. A new personal best that reaches the online leaderboard shows "saved to the … leaderboard". Championship points stay in the Season screen: the leaderboard holds lap times.
 
+A lap is sent online when it beats your best at that circuit in the same conditions. The leaderboard takes at most 30 laps per name an hour; a best lap it misses (that limit, or no connection) is sent the next time the game opens, from the ghost of that lap, which keeps its path.
+
 - **Your best laps** (right): every lap you complete, in a race or in Practice Laps, is kept in this browser, the best ten per circuit. A new best shows a message during the race.
 - **Online leaderboard** (left): the best lap of each driver, top 20 per circuit, with the conditions, the driving assist used and the date. Your laps are sent when they beat your best of the session. It needs the `lap_records` table in Supabase: run [`supabase/schema.sql`](supabase/schema.sql) once in the Supabase SQL Editor (it is safe to run again; it only adds what is missing). Until then the Records screen says the online board is not set up, and everything else works the same.
 
