@@ -9,7 +9,7 @@ const BOOST_OFF = 12;
 const DRIVING = new Set(['up', 'down', 'left', 'right', 'handbrake', 'boost']);
 
 // Standard gamepad layout (Xbox names; PlayStation: cross, circle, square, triangle).
-const PAD = { A: 0, B: 1, X: 2, Y: 3, LT: 6, RT: 7, START: 9, LEFT: 14, RIGHT: 15, UP: 12, DOWN: 13 };
+const PAD = { A: 0, B: 1, X: 2, Y: 3, LT: 6, RT: 7, BACK: 8, START: 9, LEFT: 14, RIGHT: 15, UP: 12, DOWN: 13 };
 const STICK_DEAD = 0.12;
 const TRIGGER_DEAD = 0.06;
 
@@ -140,7 +140,7 @@ export class Input {
     const g = this._gamepad();
     if (!g) return null;
     const press = (i) => !!g.buttons[i]?.pressed;
-    for (const [name, i] of [['A', PAD.A], ['B', PAD.B], ['Y', PAD.Y], ['START', PAD.START]]) {
+    for (const [name, i] of [['A', PAD.A], ['B', PAD.B], ['Y', PAD.Y], ['BACK', PAD.BACK], ['START', PAD.START]]) {
       const now = press(i);
       if (now && !this.padPrev[i]) this.onPadButton?.(name);
       this.padPrev[i] = now;

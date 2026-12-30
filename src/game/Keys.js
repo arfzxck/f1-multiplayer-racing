@@ -11,6 +11,7 @@ export const ACTIONS = [
   { id: 'handbrake', name: 'Handbrake' },
   { id: 'camera', name: 'Change camera' },
   { id: 'pause', name: 'Pause' },
+  { id: 'restart', name: 'Restart (alone)' },
 ];
 export const ACTION_IDS = ACTIONS.map((a) => a.id);
 
@@ -23,6 +24,7 @@ export const DEFAULT_KEYS = {
   handbrake: ['Space', null],
   camera: ['KeyC', null],
   pause: ['KeyP', null],
+  restart: ['KeyR', null],
 };
 
 // Keys that cannot be used: Escape always opens the leave / pause menu, Tab moves the

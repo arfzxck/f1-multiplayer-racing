@@ -20,6 +20,7 @@ A 3D arcade racing game for the browser. Up to 6 players race each other in real
 | Boost | Shift | Hold GAS and push the finger upward | A (cross) |
 | Change camera (chase, cockpit) | C | Camera button | Y (triangle) |
 | Pause (alone) / leave the race | P, Esc | Pause, X buttons | Start |
+| Restart at once (alone) | R | Restart button | Back / View |
 | Pit stop tyres | Space | Tap the tyres | A (cross) |
 
 Keys and the on-screen arrows steer progressively: a short tap turns the wheel part of the way, holding the key builds up to full lock in under a fifth of a second, and below about 120 km/h a press is full lock at once (hairpins, the pit box). Pressing the other key while turning swings the wheel straight across, faster than a normal turn. A gamepad's stick has a small dead zone and finer control near the middle. Any standard controller works (Xbox, PlayStation, most others) in Chrome, Edge, Firefox and Safari; in a dialog A presses the highlighted button and B the other one. The code is `src/game/Steering.js` and `src/game/Input.js`.
@@ -126,7 +127,7 @@ The mode is chosen in the same places as the circuit.
 
 **VS AI** on the main menu opens a setup screen where you choose the circuit, the mode, the difficulty, your car (colour and design) and the number of laps, then start a race on your own against five computer drivers. Nothing is sent over the network; the five cars are simulated in your browser.
 
-VS AI and Practice Laps can be paused (pause button, P or Esc). The clock, your car and the computer drivers all stop; Resume counts 3-2-1 and the race carries on where it stopped. A race in a room cannot be paused.
+VS AI and Practice Laps can be paused (pause button, P or Esc). The clock, your car and the computer drivers all stop; Resume counts 3-2-1 and the race carries on where it stopped. A race in a room cannot be paused. Racing alone you can also restart straight away with R, the ↻ button, a controller's Back button or Restart in the pause menu: the same session starts again from the lights, with the same drivers on the same grid places. A season round restarts uncounted; a room race cannot be restarted.
 
 | Level | How it drives |
 | --- | --- |

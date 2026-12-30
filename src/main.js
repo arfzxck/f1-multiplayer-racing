@@ -419,6 +419,7 @@ race.on('start', () => {
   app.input.releaseAll();
   hud.reset();
   $('#hud-pause').classList.toggle('hidden', !app.solo);
+  $('#hud-restart').classList.toggle('hidden', !app.solo);
   chat.setOnline(!app.solo && !!app.room);
   showScreen('game');
   app.audio.setEngine(true);
@@ -621,6 +622,28 @@ $('#hud-quit').addEventListener('click', () => {
     ],
   });
 });
+// Restart: only when racing alone. The same session again at once (practice, VS AI,
+// qualifying or a season round), with the same drivers on the same grid places.
+app.restartRace = () => {
+  const a = app.soloArgs;
+  if (!app.solo || app.room || !a || !race.startMsg || app.season?.counted) return;
+  app.audio.unlock();
+  closeModal();
+  const name = app.profile.name.trim() || 'You';
+  const grid = a.ai ? race.grid : undefined;
+  race.abort();
+  race.startSolo({ ...app.profile, name }, a.laps, a.map, a.mode, a.ai, a.weather, { grid, quali: race.session === 'quali' });
+  if (!a.ai && app.settings.ghost === 'on' && race.weather !== 'changing') setGhost(loadGhost(app.track.id, race.weather));
+};
+let restartTap = 0;
+const restartOnce = () => {
+  if (performance.now() - restartTap < 400) return;
+  restartTap = performance.now();
+  app.restartRace();
+};
+$('#hud-restart').addEventListener('click', restartOnce);
+$('#hud-restart').addEventListener('pointerup', (e) => e.pointerType === 'touch' && restartOnce());
+
 // Pause: only when racing alone (practice, VS AI). Everything stops, and a 3-2-1 count leads back in.
 const pauseRace = () => {
   if (!app.solo || pitGame.state.active || !race.pause()) return;
@@ -631,6 +654,7 @@ const pauseRace = () => {
     body: '<p>The race is stopped. The clock and the other cars wait for you.</p>',
     actions: [
       { label: 'Leave', onClick: () => app.leaveRoom() },
+      { label: 'Restart', onClick: () => app.restartRace() },
       { label: 'Resume', primary: true, onClick: () => race.resume() },
     ],
   });
@@ -656,7 +680,8 @@ race.on('resumed', () => {
 });
 window.addEventListener('keydown', (e) => {
   if (currentScreen() !== 'game' || !$('#modal').classList.contains('hidden')) return;
-  if (app.solo && (e.code === 'Escape' || app.input.actionOf(e.code) === 'pause')) pauseRace();
+  if (app.solo && !e.repeat && app.input.actionOf(e.code) === 'restart') app.restartRace();
+  else if (app.solo && (e.code === 'Escape' || app.input.actionOf(e.code) === 'pause')) pauseRace();
   else if (e.code === 'Escape') $('#hud-quit').click();
 });
 
@@ -680,6 +705,7 @@ app.input.onPadButton = (name) => {
   if (currentScreen() !== 'game') return;
   if (name === 'A' && pitGame.state.active) pitGame.keyHit();
   else if (name === 'Y') nextCamera();
+  else if (name === 'BACK' && app.solo) app.restartRace();
   else if (name === 'START') {
     if (app.solo) pauseRace();
     else $('#hud-quit').click();
