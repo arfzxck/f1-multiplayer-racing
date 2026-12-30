@@ -74,8 +74,10 @@ export function initRecords(app) {
     refresh();
   });
 
-  app.openRecords = (id) => {
+  /** Open on a circuit (or the one shown last); Back returns to `from` (default the menu). */
+  app.openRecords = (id, from = 'menu') => {
     if (id) trackId = id;
+    $('#screen-records [data-back]').dataset.back = from;
     renderMap();
     showScreen('records');
     refresh();

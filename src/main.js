@@ -471,19 +471,31 @@ function keepGhost() {
 // Lap records: every lap I complete is kept in this browser (the best ten per circuit);
 // the online leaderboard gets a lap when it beats my best of this session.
 let sessionBest = Infinity;
-race.on('start', () => (sessionBest = Infinity));
+race.on('start', () => {
+  sessionBest = Infinity;
+  app.lastRaced = app.track.id; // the Records screen opens on it
+});
 function recordLap(ms) {
   const rec = makeRecord({ track: app.track, name: race.me.car.name, lapMs: ms, weather: race.lapWeather, assist: app.settings.assist });
   if (!rec) return;
   const best = localBoard(rec.track)[0];
-  if (saveLocal(rec) === 1 && best) toast(`New personal best on ${app.track.name}: ${formatTime(rec.lap_ms)}`, 'good');
+  const pb = saveLocal(rec) === 1;
+  if (pb && best) toast(`New personal best on ${app.track.name}: ${formatTime(rec.lap_ms)}`, 'good');
   if (rec.lap_ms < sessionBest) {
     sessionBest = rec.lap_ms;
     if (app.backend === 'supabase') {
       // The path of the lap goes with it, for the leaderboard's check.
       const ct = race.me.tracker.crossTimes;
       const g = ct.length >= 2 ? makeGhost(race.recorder, app.track, ct[ct.length - 2], ct[ct.length - 1], 'day') : null;
-      getSupabase().then((sb) => sendRecord(sb, rec, lapTrace(g)));
+      const where = app.track.name;
+      getSupabase()
+        .then((sb) => sendRecord(sb, rec, lapTrace(g)))
+        .then((res) => {
+          // Say so for a personal best, so it is clear the lap is on the board.
+          if (pb && res === 'stored') setTimeout(() => toast(`${formatTime(rec.lap_ms)} saved to the ${where} leaderboard`, 'good'), best ? 2500 : 0);
+          else if (pb && res === 'refused') toast('That lap was not accepted by the online leaderboard.');
+        })
+        .catch(() => {});
     }
   }
 }

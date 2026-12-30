@@ -68,7 +68,7 @@ export function initMenu(app) {
       else if (act === 'practice') openSolo(false);
       else if (act === 'vsai') openSolo(true);
       else if (act === 'howto') showScreen('howto');
-      else if (act === 'records') app.openRecords?.();
+      else if (act === 'records') app.openRecords?.(app.lastRaced); // the circuit of my last race, if any
       else if (act === 'season') app.openSeason?.();
       else if (act === 'settings') showScreen('settings');
     }),
@@ -76,7 +76,7 @@ export function initMenu(app) {
   $$('[data-back]').forEach((b) =>
     b.addEventListener('click', () => {
       app.audio.play('click');
-      showScreen('menu');
+      showScreen(b.dataset.back || 'menu');
     }),
   );
   $('#menu-teams').innerHTML = COLORS.map((c) => `<span class="team-chip"><i style="background:${c.hex}"></i>${c.team}</span>`).join('');

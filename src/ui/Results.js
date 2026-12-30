@@ -8,6 +8,8 @@ export function initResults(app) {
   $('#btn-rematch').addEventListener('click', () => app.rematch());
   $('#btn-to-lobby').addEventListener('click', () => app.backToLobby());
   $('#btn-to-menu').addEventListener('click', () => app.leaveRoom());
+  // This circuit's lap records, then back here.
+  $('#btn-records').addEventListener('click', () => app.openRecords?.(app.track.id, 'results'));
 
   let quali = false;
   function show(results, laps, session = 'race') {
